@@ -355,7 +355,7 @@ std::vector<Item*> InventoryAction::parseItems(std::string const text, IterateIt
     if (!isReservedQualifier(text))
     {
         FindNamedItemVisitor visitor(bot, text);
-        IterateItems(&visitor, ITERATE_ITEMS_IN_BAGS);
+        IterateItems(&visitor, mask);
         found.insert(visitor.GetResult().begin(), visitor.GetResult().end());
     }
 

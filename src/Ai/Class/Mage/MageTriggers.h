@@ -37,6 +37,13 @@ public:
     bool IsActive() override;
 };
 
+class IceArmorTrigger : public BuffTrigger
+{
+public:
+    IceArmorTrigger(PlayerbotAI* botAI) : BuffTrigger(botAI, "ice armor", 10 * IN_MILLISECONDS) {}
+    bool IsActive() override;
+};
+
 class MoltenArmorTrigger : public BuffTrigger
 {
 public:

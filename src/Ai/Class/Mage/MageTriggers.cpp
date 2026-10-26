@@ -61,17 +61,38 @@ bool ArcaneIntellectTrigger::IsActive()
 bool MageArmorTrigger::IsActive()
 {
     Unit* target = GetTarget();
+    /*
     return botAI->HasSpell("mage armor") && !botAI->HasAura("mage armor", target) &&
            !botAI->HasAura("ice armor", target) && !botAI->HasAura("frost armor", target) &&
            !botAI->HasAura("molten armor", target);
+    */
+    for (auto spell : {"mage armor", "ice armor", "frost armor"})
+        if (botAI->HasSpell(spell))
+            return !botAI->HasAura(spell, target);
+    return false;
+}
+
+bool IceArmorTrigger::IsActive()
+{
+    Unit* target = GetTarget();
+    for (auto spell : {"ice armor", "frost armor"})
+        if (botAI->HasSpell(spell))
+            return !botAI->HasAura(spell, target);
+    return false;
 }
 
 bool MoltenArmorTrigger::IsActive()
 {
     Unit* target = GetTarget();
+    /*
     return botAI->HasSpell("molten armor") && !botAI->HasAura("molten armor", target) &&
            !botAI->HasAura("ice armor", target) && !botAI->HasAura("frost armor", target) &&
            !botAI->HasAura("mage armor", target);
+    */
+    for (auto spell : {"molten armor", "mage armor", "ice armor", "frost armor"})
+        if (botAI->HasSpell(spell))
+            return !botAI->HasAura(spell, target);
+    return false;
 }
 
 bool FrostNovaOnTargetTrigger::IsActive()
