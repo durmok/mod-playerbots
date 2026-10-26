@@ -274,7 +274,7 @@ Unit* DpsTargetValue::Calculate()
 {
     GuidSet const exclusions = GatherStrategyTargetExclusions(botAI, TargetValueExclusionType::DpsTarget);
     Unit* rti = RtiTargetValue::Calculate();
-    if (rti && exclusions.find(rti->GetGUID()) == exclusions.end())
+    if (rti && exclusions.find(rti->GetGUID()) == exclusions.end() && rti->IsInCombat())
         return rti;
 
     float dps = AI_VALUE(float, "estimated group dps");
@@ -324,7 +324,7 @@ Unit* DpsAoeTargetValue::Calculate()
 {
     GuidSet const exclusions = GatherStrategyTargetExclusions(botAI, TargetValueExclusionType::DpsTarget);
     Unit* rti = RtiTargetValue::Calculate();
-    if (rti && exclusions.find(rti->GetGUID()) == exclusions.end())
+    if (rti && exclusions.find(rti->GetGUID()) == exclusions.end() && rti->IsInCombat())
         return rti;
 
     FindMaxHpTargetStrategy strategy(botAI);

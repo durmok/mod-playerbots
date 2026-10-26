@@ -15,6 +15,7 @@
 #include <set>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 enum class BotCheatMask : uint32
@@ -154,6 +155,7 @@ public:
     std::vector<uint32> RandomBotMaps;
     std::vector<uint32> RandomBotQuestItems;
     std::vector<uint32> RandomBotAccounts;
+    std::unordered_set<uint32> RandomBotAccountSet;
     std::vector<uint32> RandomBotSpellIds;
     std::vector<uint32> RandomBotQuestIds;
     uint32 RandomBotTeleportDistance;
@@ -455,6 +457,7 @@ public:
             AltMaintenanceGemsEnchants;
     int32 AutoGearCommand, AutoGearCommandAltBots, AutoGearQualityLimit, AutoGearScoreLimit;
     int32 AutoGearBisCommand;
+    int32 BattleBotAccountCount;
 
     uint32 UseGroundMountAtMinLevel;
     uint32 UseFastGroundMountAtMinLevel;
