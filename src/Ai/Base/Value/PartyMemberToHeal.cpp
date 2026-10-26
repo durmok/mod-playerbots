@@ -5,7 +5,7 @@
  */
 
 #include "PartyMemberToHeal.h"
-#include "BattlegroundWS.h"
+#include "BattleGroundWS.h"
 #include "Playerbots.h"
 #include "ServerFacade.h"
 
@@ -16,9 +16,9 @@ public:
     {
         for (uint8 i = 0; i < 3; ++i)
         {
-            if (spellInfo->Effects[i].Effect == SPELL_EFFECT_HEAL ||
-                spellInfo->Effects[i].Effect == SPELL_EFFECT_HEAL_MAX_HEALTH ||
-                spellInfo->Effects[i].Effect == SPELL_EFFECT_HEAL_MECHANICAL)
+            if (spellInfo->Effect[i] == SPELL_EFFECT_HEAL ||
+                spellInfo->Effect[i] == SPELL_EFFECT_HEAL_MAX_HEALTH ||
+                spellInfo->Effect[i] == SPELL_EFFECT_HEAL_MECHANICAL)
                 return true;
         }
 
@@ -33,11 +33,11 @@ Unit* PartyMemberToHeal::Calculate()
     IsTargetOfHealingSpell predicate;
 
     Group* group = bot->GetGroup();
-    Battleground* bg = bot->GetBattleground();
+    BattleGround* bg = bot->GetBattleground();
     bool isWarsong = bg && bg->GetBgTypeID(true) == BATTLEGROUND_WS;
     ObjectGuid carrierGuid;
     if (isWarsong && bg->GetStatus() == STATUS_IN_PROGRESS && PlayerbotAI::IsHeal(bot))
-        carrierGuid = static_cast<BattlegroundWS*>(bg)->GetFlagPickerGUID(bg->GetOtherTeamId(bot->GetTeamId()));
+        carrierGuid = static_cast<BattleGroundWS*>(bg)->GetFlagPickerGUID(bg->GetOtherTeamId(bot->GetTeamId()));
     if (!group)
         return bot;
 
@@ -141,8 +141,19 @@ bool PartyMemberToHeal::Check(Unit* player)
     // return player && player != bot && player->GetMapId() == bot->GetMapId() && player->IsInWorld() &&
     //     ServerFacade::instance().GetDistance2d(bot, player) < (player->IsPlayer() && PlayerbotAI::IsTank((Player*)player) ? 50.0f
     //     : 40.0f);
-    return player->GetMapId() == bot->GetMapId() && !player->IsCharmed() &&
-           bot->GetDistance2d(player) < sPlayerbotAIConfig.HealDistance * 2 && bot->IsWithinLOSInMap(player);
+    // return player->GetMapId() == bot->GetMapId() && !player->IsCharmed() &&
+    //        bot->GetDistance2d(player) < sPlayerbotAIConfig.HealDistance * 2 && bot->IsWithinLOSInMap(player);
+    if (player->GetMapId() != bot->GetMapId() || player->IsCharmed() || 
+        bot->GetDistance2d(player) >= sPlayerbotAIConfig.HealDistance * 2)
+        return false;
+    if (bot->IsWithinLOSInMap(player))
+        return true;
+
+    PathGenerator path(bot);
+    path.CalculatePath(player->GetPositionX(), player->GetPositionY(), player->GetPositionZ(), false);
+    PathType type = path.GetPathType();
+    int typeOk = PATHFIND_NORMAL | PATHFIND_INCOMPLETE | PATHFIND_SHORTCUT;
+    return type & typeOk;
 }
 
 Unit* HealerLowMana::Calculate()

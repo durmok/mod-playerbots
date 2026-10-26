@@ -16,7 +16,7 @@ using namespace EncounterHelpers;
 
 // Shared
 
-bool Aq40EncounterTrigger::IsFreeToAct() { return !bot->HasUnitState(UNIT_STATE_CASTING); }
+bool Aq40EncounterTrigger::IsFreeToAct() { return !bot->IsNonMeleeSpellCasted(); }
 
 bool Aq40NoEncounterInProgressTrigger::IsActive()
 {
@@ -275,7 +275,7 @@ bool EmperorVeklorWarlockTankLowHealthTrigger::IsActiveInEncounter()
     Unit* target = GetAssignedTarget(botAI);
     Pet* pet = bot->GetPet();
     return target && target->GetEntry() == Id(Aq40Npcs::NPC_VEKLOR) && pet && pet->IsAlive() &&
-           pet->GetEntry() == Id(Aq40Npcs::NPC_VOIDWALKER) && !pet->HasUnitState(UNIT_STATE_CASTING);
+           pet->GetEntry() == Id(Aq40Npcs::NPC_VOIDWALKER) && !pet->IsNonMeleeSpellCasted();
 }
 
 bool EmperorVeklorTankInShoutRangeTrigger::IsActiveInEncounter()

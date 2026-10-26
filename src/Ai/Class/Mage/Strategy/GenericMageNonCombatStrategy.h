@@ -29,6 +29,15 @@ public:
     std::string const getName() override { return "bmana"; }
 };
 
+class MageBuffIceArmorStrategy : public Strategy
+{
+public:
+    MageBuffIceArmorStrategy(PlayerbotAI* botAI) : Strategy(botAI) {}
+
+    void InitTriggers(std::vector<TriggerNode*>& triggers) override;
+    std::string const getName() override { return "bicearmor"; }
+};
+
 class MageBuffDpsStrategy : public Strategy
 {
 public:

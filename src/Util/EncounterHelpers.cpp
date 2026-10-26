@@ -9,10 +9,10 @@
 #include "AttackAction.h"
 #include "AttackersValue.h"
 #include "CellImpl.h"
-#include "CharmInfo.h"
+// #include "CharmInfo.h"
 #include "Creature.h"
 #include "CreatureAI.h"
-#include "DKActions.h"
+// #include "DKActions.h"
 #include "DruidActions.h"
 #include "DruidBearActions.h"
 #include "DruidCatActions.h"
@@ -20,20 +20,21 @@
 #include "GridNotifiers.h"
 #include "GridNotifiersImpl.h"
 #include "HunterActions.h"
-#include "InstanceScript.h"
+#include "InstanceData.h"
 #include "MageActions.h"
 #include "MotionMaster.h"
 #include "ObjectAccessor.h"
 #include "PaladinActions.h"
-#include "PathGenerator.h"
+#include "PathFinder.h"
 #include "Pet.h"
 #include "PlayerbotTextMgr.h"
 #include "Playerbots.h"
 #include "RogueActions.h"
 #include "RtiTargetValue.h"
+#include "ScriptedInstance.h"
 #include "ShamanActions.h"
 #include "Spell.h"
-#include "SpellInfo.h"
+#include "SpellEntry.h"
 #include "WarlockActions.h"
 #include "WarriorActions.h"
 #include <algorithm>
@@ -42,6 +43,7 @@
 #include <map>
 #include <string>
 #include <tuple>
+#include <ranges>
 
 namespace EncounterHelpers
 {
@@ -53,8 +55,10 @@ bool IsEncounterInProgress(Player* bot, uint32 mapId)
     if (bot->GetMapId() != mapId)
         return false;
 
-    InstanceScript* instance = bot->GetInstanceScript();
+    InstanceData* instance = bot->GetInstanceData();
     return instance && instance->IsEncounterInProgress();
+
+    return bot->GetMap()->GetId() == mapId;
 }
 
 bool IsBossInProgress(Player* bot, uint32 mapId, uint32 bossId)
@@ -62,8 +66,8 @@ bool IsBossInProgress(Player* bot, uint32 mapId, uint32 bossId)
     if (bot->GetMapId() != mapId)
         return false;
 
-    InstanceScript* instance = bot->GetInstanceScript();
-    return instance && instance->GetBossState(bossId) == IN_PROGRESS;
+    InstanceData* instance = bot->GetInstanceData();
+    return instance && instance->GetData(bossId) == IN_PROGRESS;
 }
 
 std::optional<uint32> GetBossInProgress(Player* bot, uint32 mapId)
@@ -71,13 +75,14 @@ std::optional<uint32> GetBossInProgress(Player* bot, uint32 mapId)
     if (bot->GetMapId() != mapId)
         return std::nullopt;
 
-    InstanceScript* instance = bot->GetInstanceScript();
+    InstanceData* instance = bot->GetInstanceData();
     if (!instance)
         return std::nullopt;
 
-    for (uint32 bossId = 0; bossId < instance->GetEncounterCount(); ++bossId)
+    // for (uint32 bossId = 0; bossId < instance->GetEncounterCount(); ++bossId)
+    for (uint32 bossId = 0; bossId < 30; ++bossId)
     {
-        if (instance->GetBossState(bossId) == IN_PROGRESS)
+        if (instance->GetData(bossId) == IN_PROGRESS)
             return bossId;
     }
 
@@ -301,7 +306,7 @@ ObjectGuid GetClassRolePlayerGuid(ClassRoleAssignment const& assignment)
 bool IsClassRolePlayer(Player* bot, ClassRoleAssignment const& assignment)
 {
     ObjectGuid const guid = GetClassRolePlayerGuid(assignment);
-    return !guid.IsEmpty() && guid == bot->GetGUID();
+    return !guid.IsEmpty() && guid == bot->GetObjectGuid();
 }
 
 // Raid Target Icons (RTI)
@@ -316,9 +321,9 @@ bool MarkTargetWithIcon(Player* bot, Unit* target, uint8 iconId)
         return false;
 
     ObjectGuid currentGuid = group->GetTargetIcon(iconId);
-    if (currentGuid != target->GetGUID())
+    if (currentGuid != target->GetObjectGuid())
     {
-        group->SetTargetIcon(iconId, bot->GetGUID(), target->GetGUID());
+        group->SetTargetIcon(iconId, bot->GetObjectGuid(), target->GetObjectGuid());
         return true;
     }
 
@@ -383,7 +388,7 @@ bool ClearTargetIcon(Player* bot, uint8 iconId)
     ObjectGuid currentGuid = group->GetTargetIcon(iconId);
     if (currentGuid != ObjectGuid::Empty)
     {
-        group->SetTargetIcon(iconId, bot->GetGUID(), ObjectGuid::Empty);
+        group->SetTargetIcon(iconId, bot->GetObjectGuid(), ObjectGuid::Empty);
         return true;
     }
 
@@ -584,7 +589,7 @@ Player* GetGroupMainTank(Player* bot)
     for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
     {
         Player* member = ref->GetSource();
-        if (member && member->IsAlive() && member->GetGUID() == mainTankGuid)
+        if (member && member->IsAlive() && member->GetObjectGuid() == mainTankGuid)
             return member;
     }
 
@@ -608,12 +613,12 @@ Player* GetGroupAssistTank(Player* bot, uint8 index)
     {
         Player* member = ref->GetSource();
         if (!member || !member->IsAlive() || !PlayerbotAI::IsTank(member) ||
-            member->GetGUID() == mainTankGuid)
+            member->GetObjectGuid() == mainTankGuid)
         {
             continue;
         }
 
-        if (group->IsAssistant(member->GetGUID()))
+        if (group->IsAssistant(member->GetObjectGuid()))
         {
             if (assistantCount == index)
                 return member;
@@ -678,12 +683,14 @@ bool IsDpsCooldownAction(Player* bot, Action* action)
     bool isClassCooldown = false;
     switch (bot->getClass())
     {
+        /*
         case CLASS_DEATH_KNIGHT:
             isClassCooldown = dynamic_cast<CastSummonGargoyleAction*>(action) ||
                 dynamic_cast<CastDeathchillAction*>(action) ||
                 dynamic_cast<CastEmpowerRuneWeaponAction*>(action) ||
                 dynamic_cast<CastArmyOfTheDeadAction*>(action);
             break;
+        */
 
         case CLASS_DRUID:
             isClassCooldown = dynamic_cast<CastStarfallAction*>(action) ||
@@ -744,8 +751,10 @@ bool IsDpsCooldownAction(Player* bot, Action* action)
 
     switch (bot->getRace())
     {
+        /*
         case RACE_BLOODELF:
             return dynamic_cast<CastArcaneTorrentAction*>(action);
+        */
 
         case RACE_ORC:
             return dynamic_cast<CastBloodFuryAction*>(action);
@@ -765,9 +774,11 @@ bool IsTauntAction(Player* bot, Action* action)
 
     switch (bot->getClass())
     {
+        /*
         case CLASS_DEATH_KNIGHT:
             return dynamic_cast<CastDarkCommandAction*>(action) ||
                 dynamic_cast<CastDeathGripAction*>(action);
+        */
 
         case CLASS_DRUID:
             return dynamic_cast<CastGrowlAction*>(action) ||
@@ -793,11 +804,13 @@ bool IsAoeThreatAction(Player* bot, Action* action)
 
     switch (bot->getClass())
     {
+        /*
         case CLASS_DEATH_KNIGHT:
             return dynamic_cast<CastDeathAndDecayAction*>(action) ||
                 dynamic_cast<CastPestilenceAction*>(action) ||
                 dynamic_cast<CastBloodBoilAction*>(action) ||
                 dynamic_cast<CastHeartStrikeAction*>(action);
+        */
 
         case CLASS_DRUID:
             return dynamic_cast<CastSwipeBearAction*>(action) ||
@@ -853,9 +866,14 @@ namespace
 // excludes friendly channeled AoEs.
 bool IsGroundChannelOnEnemies(Spell const* channel)
 {
+    /*
     return channel && std::ranges::any_of(
         channel->GetSpellInfo()->Effects, [](SpellEffectInfo const& effect)
         { return effect.TargetA.GetTarget() == TARGET_DEST_DYNOBJ_ENEMY; });
+    */
+    return channel && std::ranges::any_of(
+        std::views::iota(0, MAX_SPELL_EFFECTS), [channel](int i)
+        { return channel->GetSpellInfo()->EffectImplicitTargetA[i] == TARGET_ENUM_UNITS_ENEMY_AOE_AT_DYNOBJ_LOC; });
 }
 
 bool IsAutoRepeatAimedAt(Player* bot, Unit* target)
@@ -864,7 +882,7 @@ bool IsAutoRepeatAimedAt(Player* bot, Unit* target)
         return false;
 
     Spell* shot = bot->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL);
-    return shot && shot->m_targets.GetUnitTargetGUID() == target->GetGUID();
+    return shot && shot->m_targets.GetUnitTargetGUID() == target->GetObjectGuid();
 }
 
 // True if the channel is on this unit, or on the ground at enemies (which counts as on every
@@ -875,7 +893,7 @@ bool IsChannelAimedAt(Player* bot, Unit* target)
         return false;
 
     Spell* channel = bot->GetCurrentSpell(CURRENT_CHANNELED_SPELL);
-    return channel && (channel->m_targets.GetUnitTargetGUID() == target->GetGUID() ||
+    return channel && (channel->m_targets.GetUnitTargetGUID() == target->GetObjectGuid() ||
         IsGroundChannelOnEnemies(channel));
 }
 
@@ -1012,19 +1030,21 @@ bool IsControllableMinion(Unit* unit)
 
 void CallBackPets(Player* bot)
 {
-    for (Unit* controlled : bot->m_Controlled)
+    // for (Unit* controlled : bot->m_Controlled)
+    bot->CallForAllControlledUnits([bot](Unit* controlled)
     {
         Creature* pet = controlled->ToCreature();
         CharmInfo* charmInfo = pet ? pet->GetCharmInfo() : nullptr;
         if (!charmInfo || !pet->IsAlive())
-            continue;
+            return;
 
         pet->AttackStop();
         pet->CastStop();
         pet->ClearInPetCombat();
         pet->GetMotionMaster()->MoveFollow(bot, PET_FOLLOW_DIST, pet->GetFollowAngle());
         if (Pet* playerPet = pet->ToPet())
-            playerPet->ClearCastWhenWillAvailable();
+            // playerPet->ClearCastWhenWillAvailable();
+            playerPet->ClearCastingTarget();
 
         charmInfo->SetCommandState(COMMAND_FOLLOW);
         charmInfo->SetIsCommandAttack(false);
@@ -1033,9 +1053,10 @@ void CallBackPets(Player* bot)
         charmInfo->SetIsCommandFollow(true);
         charmInfo->SetIsFollowing(false);
         charmInfo->RemoveStayPosition();
-        charmInfo->SetForcedSpell(0);
-        charmInfo->SetForcedTargetGUID();
-    }
+        // charmInfo->SetForcedSpell(0);
+        // charmInfo->SetForcedTargetGUID();
+    },
+    CONTROLLED_PET | CONTROLLED_GUARDIANS);
 }
 
 bool CommandPetAttack(Creature* pet, Unit* target)
@@ -1046,7 +1067,8 @@ bool CommandPetAttack(Creature* pet, Unit* target)
     if (Unit* owner = pet->GetCharmerOrOwner(); owner && !owner->IsValidAttackTarget(target))
         return false;
 
-    if (!pet->IsCharmed() && !pet->CanCreatureAttack(target))
+    // if (!pet->IsCharmed() && !pet->CanCreatureAttack(target))
+    if (!pet->IsCharmed() && !pet->CanAttack(target))
         return false;
 
     CharmInfo* charmInfo = pet->GetCharmInfo();
@@ -1064,7 +1086,8 @@ bool CommandPetAttack(Creature* pet, Unit* target)
         charmInfo->SetIsReturning(false);
     }
 
-    if (pet->IsAIEnabled)
+    // if (pet->IsAIEnabled)
+    if (pet->AI())
         pet->AI()->AttackStart(target);
     else
         pet->Attack(target, true);
@@ -1074,11 +1097,20 @@ bool CommandPetAttack(Creature* pet, Unit* target)
 
 bool HasControllableMinion(Player* bot)
 {
-    return std::any_of(bot->m_Controlled.begin(), bot->m_Controlled.end(), IsControllableMinion);
+    // return std::any_of(bot->m_Controlled.begin(), bot->m_Controlled.end(), IsControllableMinion);
+    bool ret = false;
+    bot->CallForAllControlledUnits([&ret](Unit* unit)
+    {
+        if (IsControllableMinion(unit))
+            ret = true;
+    },
+    CONTROLLED_PET | CONTROLLED_GUARDIANS | CONTROLLED_CHARM | CONTROLLED_TOTEMS);
+    return ret;
 }
 
 bool IsMinionStanceWrongForHold(Player* bot, bool isHeld)
 {
+    /*
     return std::any_of(
         bot->m_Controlled.begin(), bot->m_Controlled.end(),
         [isHeld](Unit* unit)
@@ -1086,6 +1118,16 @@ bool IsMinionStanceWrongForHold(Player* bot, bool isHeld)
             return IsControllableMinion(unit) &&
                 unit->ToCreature()->HasReactState(REACT_PASSIVE) != isHeld;
         });
+    */
+    bool ret = false;
+    bot->CallForAllControlledUnits([&ret, isHeld](Unit* unit)
+    {
+        if (IsControllableMinion(unit) &&
+            unit->ToCreature()->HasReactState(REACT_PASSIVE) != isHeld)
+            ret = true;
+    },
+    CONTROLLED_PET | CONTROLLED_GUARDIANS | CONTROLLED_CHARM | CONTROLLED_TOTEMS);
+    return ret;
 }
 
 bool SetMinionStancesForHold(Player* bot, bool isHeld, std::vector<SavedMinionStance>& savedStances)
@@ -1123,11 +1165,19 @@ bool SetMinionStancesForHold(Player* bot, bool isHeld, std::vector<SavedMinionSt
     }
 
     std::vector<Creature*> minionsToHold;
+    /*
     for (Unit* unit : bot->m_Controlled)
     {
         if (IsControllableMinion(unit) && !unit->ToCreature()->HasReactState(REACT_PASSIVE))
             minionsToHold.push_back(unit->ToCreature());
     }
+    */
+    bot->CallForAllControlledUnits([&minionsToHold](Unit* unit)
+    {
+        if (IsControllableMinion(unit) && !unit->ToCreature()->HasReactState(REACT_PASSIVE))
+            minionsToHold.push_back(unit->ToCreature());
+    },
+    CONTROLLED_PET | CONTROLLED_GUARDIANS | CONTROLLED_CHARM | CONTROLLED_TOTEMS);
 
     if (minionsToHold.empty())
         return false;
@@ -1169,10 +1219,11 @@ bool IsMechanicTrackerBot(Player* bot, uint32 mapId)
 std::vector<Position> GetDynamicObjectPositions(Player* bot, float searchRadius, uint32 spellId)
 {
     std::list<WorldObject*> objs;
-    Acore::AllWorldObjectsInRange check(bot, searchRadius);
-    Acore::WorldObjectListSearcher<Acore::AllWorldObjectsInRange> searcher(
-        bot, objs, check, GRID_MAP_TYPE_MASK_DYNAMICOBJECT);
-    Cell::VisitObjects(bot, searcher, searchRadius);
+    MaNGOS::AllWorldObjectsInRange check(bot, searchRadius);
+    MaNGOS::WorldObjectListSearcher<MaNGOS::AllWorldObjectsInRange> searcher(
+        // bot, objs, check, GRID_MAP_TYPE_MASK_DYNAMICOBJECT);
+        objs, check);
+    Cell::VisitAllObjects(bot, searcher, searchRadius);
 
     std::vector<Position> dynObjs;
     for (WorldObject* obj : objs)

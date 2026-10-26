@@ -7,12 +7,14 @@
 #ifndef PLAYERBOTS_ENCOUNTERHELPERS_H
 #define PLAYERBOTS_ENCOUNTERHELPERS_H
 
+#include "SharedDefines.h"
 #include "Common.h"
 #include "ObjectGuid.h"
-#include "Position.h"
+// #include "Position.h"
 #include <initializer_list>
 #include <optional>
 #include <utility>
+#include <string>
 #include <vector>
 
 class Action;

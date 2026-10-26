@@ -144,7 +144,7 @@ void RaidBwlStrategy::AppendTargetExclusions(GuidSet& exclusions, TargetValueExc
         {
             for (ObjectGuid const guid : AI_VALUE(GuidVector, "attackers"))
             {
-                if (guid != nefarian->GetGUID())
+                if (guid != nefarian->GetObjectGuid())
                     exclusions.insert(guid);
             }
         }

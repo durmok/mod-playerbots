@@ -74,7 +74,7 @@ std::string JsonRatio(double value, double total)
 
 std::string LogsJsonPath(std::string const& filename)
 {
-    std::string dir = sConfigMgr->GetOption<std::string>("LogsDir", "", false);
+    std::string dir = sConfig.GetOption<std::string>("LogsDir", "", false);
     if (!dir.empty() && dir.back() != '/' && dir.back() != '\\')
         dir.push_back('/');
 
