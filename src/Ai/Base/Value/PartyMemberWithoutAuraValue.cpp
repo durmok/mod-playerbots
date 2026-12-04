@@ -20,7 +20,7 @@ public:
         if (!auras.empty() && !ai::buff::GroupVariantFor(auras.front()).empty())
         {
             uint32 const spellId = botAI->GetAiObjectContext()->GetValue<uint32>("spell id", auras.front())->Get();
-            buffSpellInfo = sSpellMgr->GetSpellInfo(spellId);
+            buffSpellInfo = sSpellMgr.GetSpellInfo(spellId);
         }
     }
 

@@ -36,6 +36,8 @@ bool CanLootValue::Get()
 
 bool CanLootValue::Calculate()
 {
+    if (bot->isMoving() || bot->IsMounted())
+        return false;
     LootObject loot = AI_VALUE(LootObject, "loot target");
     LootObjectStack* availableLoot = AI_VALUE(LootObjectStack*, "available loot");
     return !loot.IsEmpty() && availableLoot->CanAttemptLoot(loot.guid) && loot.IsAtInteractDistance(bot) &&

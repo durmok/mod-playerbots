@@ -26,6 +26,7 @@ void ElementalShamanStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
 {
     GenericShamanStrategy::InitTriggers(triggers);
 
+    /*
     // Totem Triggers
     triggers.push_back(
         new TriggerNode(
@@ -35,6 +36,7 @@ void ElementalShamanStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
             }
         )
     );
+    */
     triggers.push_back(
         new TriggerNode(
             "low health",

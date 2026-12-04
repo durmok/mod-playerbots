@@ -27,7 +27,7 @@ inline bool HasHandFromCaster(Unit* target, Unit* caster, std::initializer_list<
 
     for (uint32 spellId : spellIds)
     {
-        if (target->HasAura(spellId, caster->GetGUID()))
+        if (target->HasAura(spellId))
             return true;
     }
 

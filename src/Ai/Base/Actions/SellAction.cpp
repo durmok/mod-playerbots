@@ -10,7 +10,7 @@
 
 #include "ChatHelper.h"
 #include "Event.h"
-#include "ItemPackets.h"
+// #include "ItemPackets.h"
 #include "ItemUsageValue.h"
 #include "ItemVisitors.h"
 #include "Playerbots.h"
@@ -67,7 +67,8 @@ private:
         if (proto->SubClass == ITEM_SUBCLASS_WEAPON_MISC || proto->SubClass == ITEM_SUBCLASS_WEAPON_FISHING_POLE)
             return true;
 
-        return proto->TotemCategory != 0;
+        // return proto->TotemCategory != 0;
+        return proto->Flags & ITEM_FLAG_INDESTRUCTIBLE;
     }
 
     uint32 maxQuality;
@@ -164,8 +165,8 @@ uint32 SellAction::GetQuestItemRequirement(uint32 itemId)
 
         for (uint8 i = 0; i < QUEST_ITEM_OBJECTIVES_COUNT; i++)
         {
-            if (quest->RequiredItemId[i] == itemId)
-                maxRequirement = std::max(maxRequirement, quest->RequiredItemCount[i]);
+            if (quest->ReqItemId[i] == itemId)
+                maxRequirement = std::max(maxRequirement, quest->ReqItemCount[i]);
         }
     }
 
@@ -183,7 +184,7 @@ void SellAction::Sell(Item* item, bool force)
 
     uint32 keepRequirement = force ? 0 : GetQuestItemRequirement(itemId);
 
-    if (!force && (proto->Class == ITEM_CLASS_TRADE_GOODS || proto->Class == ITEM_CLASS_MISC ||
+    if (!force && (proto->Class == ITEM_CLASS_TRADE_GOODS || proto->Class == ITEM_CLASS_JUNK ||
         proto->Class == ITEM_CLASS_REAGENT))
     {
         // Needed class reagents (spells in the bot's book consume them): keep exactly 2 full
@@ -222,12 +223,14 @@ void SellAction::Sell(Item* item, bool force)
 
         uint32 botMoney = bot->GetMoney();
 
-        WorldPacket p(CMSG_SELL_ITEM);
-        p << vendorguid << itemguid << countToSell;
+        // WorldPacket p(CMSG_SELL_ITEM);
+        // p << vendorguid << itemguid << countToSell;
+        WorldPackets::Item::SellItem p;
+        p.vendorGuid = vendorguid;
+        p.itemGuid = itemguid;
+        p.count = countToSell;
 
-        WorldPackets::Item::SellItem nicePacket(std::move(p));
-        nicePacket.Read();
-        bot->GetSession()->HandleSellItemOpcode(nicePacket);
+        bot->GetSession()->HandleSellItemOpcode(p);
 
         if (botAI->HasCheat(BotCheatMask::gold))
         {

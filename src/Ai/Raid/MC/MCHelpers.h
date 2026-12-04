@@ -8,6 +8,7 @@
 #define PLAYERBOTS_MCHELPERS_H
 
 #include "Unit.h"
+#include "Platform/Define.h"
 
 namespace MoltenCoreHelpers
 {

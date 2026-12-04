@@ -143,7 +143,7 @@ void InventoryAction::TellItems(std::map<uint32, uint32> itemMap, std::map<uint3
     std::vector<ItemTemplate const*> items;
     for (std::map<uint32, uint32>::iterator i = itemMap.begin(); i != itemMap.end(); i++)
     {
-        items.push_back(sObjectMgr->GetItemTemplate(i->first));
+        items.push_back(sObjectMgr.GetItemTemplate(i->first));
     }
 
     std::sort(items.begin(), items.end(), compare_items);
@@ -189,7 +189,7 @@ void InventoryAction::TellItems(std::map<uint32, uint32> itemMap, std::map<uint3
                 case ITEM_CLASS_KEY:
                     botAI->TellMaster("--- keys ---");
                     break;
-                case ITEM_CLASS_MISC:
+                case ITEM_CLASS_JUNK:
                     botAI->TellMaster("--- other ---");
                     break;
             }
@@ -355,7 +355,8 @@ std::vector<Item*> InventoryAction::parseItems(std::string const text, IterateIt
     if (!isReservedQualifier(text))
     {
         FindNamedItemVisitor visitor(bot, text);
-        IterateItems(&visitor, ITERATE_ITEMS_IN_BAGS);
+        // check warlock spellstone require check equip either, so pass mask rather than default in bag
+        IterateItems(&visitor, mask);
         found.insert(visitor.GetResult().begin(), visitor.GetResult().end());
     }
 

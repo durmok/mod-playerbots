@@ -9,7 +9,7 @@
 
 #include "Common.h"
 #include "ObjectGuid.h"
-#include "Position.h"
+#include "SharedDefines.h"
 #include <array>
 #include <cmath>
 #include <map>
@@ -23,7 +23,7 @@ enum ReactStates : uint8;
 class Creature;
 class Player;
 class PlayerbotAI;
-class SpellInfo;
+class SpellEntry;
 class Unit;
 class WorldObject;
 
@@ -40,14 +40,14 @@ constexpr uint32 Id(T value)
 enum class Aq40Encounter : uint32
 {
     Skeram = 0,
-    Trio = 1,
-    Sartura = 2,
-    Fankriss = 3,
-    Viscidus = 4,
-    Huhuran = 5,
-    Twins = 6,
-    Ouro = 7,
-    Cthun = 8,
+    Trio = 6,
+    Sartura = 1,
+    Fankriss = 2,
+    Viscidus = 7,
+    Huhuran = 3,
+    Twins = 4,
+    Ouro = 8,
+    Cthun = 5,
     None = 0xFFFFFFFF
 };
 
@@ -395,7 +395,7 @@ struct Aq40InstanceState
     ObjectGuid tracker;
     uint32 trackerSeen = 0;
     Aq40Encounter encounter = Aq40Encounter::None;
-    ObjectGuid group;
+    uint32 group;
     std::optional<uint32> encounterStart;
     GuidVector units;  // Sorted; every live unit of the encounter's entries near the boss.
     ObjectGuid mainTank;
@@ -462,7 +462,7 @@ bool Attackable(Player* player, Unit* unit);
 bool Passive(Unit* unit);
 void StopMoving(PlayerbotAI* botAI);
 void StopAttacking(Player* player);
-SpellInfo const* SpellFor(PlayerbotAI* botAI, std::string const& name);
+SpellEntry const* SpellFor(PlayerbotAI* botAI, std::string const& name);
 bool TryCast(PlayerbotAI* botAI, std::string const& name, Unit* target);
 std::string TauntSpell(Player* player);
 Aq40BotCache& BotCache(PlayerbotAI* botAI);

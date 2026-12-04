@@ -15,7 +15,7 @@
 #include <unordered_map>
 #include <vector>
 
-class SpellInfo;
+class SpellEntry;
 
 // One SkillLineAbility row of a profession, in the order of the bits in a profession link.
 struct TradeSkillLinkEntry
@@ -47,7 +47,7 @@ public:
     SkillLineAbilityEntry const* GetSkillLine(uint32_t spellId) const;
     bool IsItemBuyable(uint32_t itemId) const;
     std::vector<uint32_t> const& GetOpeningSpells(uint32_t lockType) const;
-    uint32_t GetRequiredRidingSkill(SpellInfo const* mountSpell) const;
+    uint32_t GetRequiredRidingSkill(SpellEntry const* mountSpell) const;
     TradeSkillLinkData const* GetTradeSkillLinkData(uint32_t skillId) const;
 
 private:
