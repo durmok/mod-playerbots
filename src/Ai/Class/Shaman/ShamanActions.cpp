@@ -13,6 +13,7 @@
 #include "PlayerbotAI.h"
 #include "Playerbots.h"
 #include "TotemsShamanStrategy.h"
+#include "Totem.h"
 #include <list>
 
 bool CastTotemAction::isUseful()
@@ -35,7 +36,8 @@ bool CastFireNovaAction::isUseful() {
     if (!target)
         return false;
 
-    Creature* fireTotem = bot->GetMap()->GetCreature(bot->m_SummonSlot[1]);
+    // Creature* fireTotem = bot->GetMap()->GetCreature(bot->m_SummonSlot[1]);
+    Totem* fireTotem = bot->GetTotem(TOTEM_SLOT_FIRE);
     if (!fireTotem)
         return false;
 
@@ -71,9 +73,9 @@ bool CastThunderstormAction::isUseful()
     // With nothing in the 10 yard blast there is nothing to knock away, and the spell still gives its mana back.
     constexpr float blastRadius = 10.0f;
     std::list<Unit*> units;
-    Acore::AnyUnfriendlyUnitInObjectRangeCheck check(bot, bot, blastRadius);
-    Acore::UnitListSearcher<Acore::AnyUnfriendlyUnitInObjectRangeCheck> searcher(bot, units, check);
-    Cell::VisitObjects(bot, searcher, blastRadius);
+    MaNGOS::AnyUnfriendlyUnitInObjectRangeCheck check(bot, bot, blastRadius);
+    MaNGOS::UnitListSearcher<MaNGOS::AnyUnfriendlyUnitInObjectRangeCheck> searcher(units, check);
+    Cell::VisitAllObjects(bot, searcher, blastRadius);
     for (Unit* unit : units)
     {
         if (AttackersValue::IsPossibleTarget(unit, bot, blastRadius))
@@ -92,10 +94,10 @@ bool CastLavaBurstAction::isUseful()
     static const uint32 FLAME_SHOCK_SPELL_IDS[] =
         {8050, 8052, 8053, 10447, 10448, 29228, 25457, 49232, 49233};
 
-    ObjectGuid botGuid = bot->GetGUID();
+    ObjectGuid botGuid = bot->GetObjectGuid();
     for (uint32 spellId : FLAME_SHOCK_SPELL_IDS)
     {
-        if (target->HasAura(spellId, botGuid))
+        if (target->HasAura(spellId))
             return true;
     }
 
@@ -109,6 +111,7 @@ bool CastSpiritWalkAction::Execute(Event /*event*/)
     constexpr uint32 SPIRIT_WOLF = 29264;
     constexpr uint32 SPIRIT_WALK_SPELL = 58875;
 
+    /*
     for (Unit* unit : bot->m_Controlled)
     {
         if (unit->GetEntry() == SPIRIT_WOLF && unit->HasSpell(SPIRIT_WALK_SPELL))
@@ -117,6 +120,7 @@ bool CastSpiritWalkAction::Execute(Event /*event*/)
             return true;
         }
     }
+    */
 
     return false;
 }
@@ -139,13 +143,16 @@ bool SetTotemAction::Execute(Event /*event*/)
     if (!totemSpell)
         return false;
 
-    if (ActionButton const* button = bot->GetActionButton(actionButtonId);
+    MasterPlayer* mplayer = bot->GetSession()->GetMasterPlayer();
+    mplayer->GetActionButtons();
+
+    if (ActionButton const* button = mplayer->GetActionButton(actionButtonId);
         button && button->GetType() == ACTION_BUTTON_SPELL &&
         button->GetAction() == totemSpell)
     {
         return false;
     }
 
-    bot->addActionButton(actionButtonId, totemSpell, ACTION_BUTTON_SPELL);
+    mplayer->addActionButton(actionButtonId, totemSpell, ACTION_BUTTON_SPELL);
     return true;
 }

@@ -51,6 +51,7 @@ void EnhancementShamanStrategy::InitTriggers(std::vector<TriggerNode*>& triggers
 {
     GenericShamanStrategy::InitTriggers(triggers);
 
+    /*
     // Totem Trigger
     triggers.push_back(
         new TriggerNode(
@@ -60,6 +61,7 @@ void EnhancementShamanStrategy::InitTriggers(std::vector<TriggerNode*>& triggers
             }
         )
     );
+    */
 
     // Spirit Walk Trigger
     triggers.push_back(

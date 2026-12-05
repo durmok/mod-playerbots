@@ -62,7 +62,7 @@ float Aq40WaitForKnockbackMultiplier::GetValueInEncounter(Action* /*action*/)
 {
     // Attack/cast actions can stop a movement spline even when CanMove() is false.
     return IsInEncounter(bot, Aq40Encounter::Twins) && !IsSelfBot(bot) &&
-                   bot->GetMotionMaster()->GetMotionSlotType(MOTION_SLOT_CONTROLLED) == EFFECT_MOTION_TYPE &&
+                   bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == EFFECT_MOTION_TYPE &&
                    !bot->movespline->Finalized()
                ? 0.0f
                : 1.0f;
@@ -172,7 +172,7 @@ float AnubisathDefenderAvoidReflectedSchoolsMultiplier::GetValue(Action* action)
     SpellInfo const* spell = ActionSpell(botAI, action);
     if (!spell || spell->IsPositive())
         return 1.0f;
-    uint32 school = spell->GetSchoolMask();
+    uint32 school = spell->GetSpellSchoolMask();
     if (target->HasAura(Id(Aq40Spells::SPELL_SHADOW_FROST_REFLECT)) &&
         (school & (SPELL_SCHOOL_MASK_SHADOW | SPELL_SCHOOL_MASK_FROST)))
         return 0.0f;
@@ -267,7 +267,7 @@ float ViscidusFrostOnlyMultiplier::GetValueInEncounter(Action* action)
     if (target->HasAura(Id(Aq40Spells::SPELL_VISCIDUS_FREEZE)))
         return 1.0f;
     SpellInfo const* spell = ActionSpell(botAI, action);
-    bool const frost = spell && (spell->GetSchoolMask() & SPELL_SCHOOL_MASK_FROST);
+    bool const frost = spell && (spell->GetSpellSchoolMask() & SPELL_SCHOOL_MASK_FROST);
     // Melee without a frost proc only get frost spells (Frost Shock, Icy Touch) until he is frozen: no swings.
     if (ViscidusMeleeWaitsForFreeze(botAI))
         return frost ? 1.0f : 0.0f;
@@ -295,8 +295,9 @@ float PrincessHuhuranControlWyvernStingDispelMultiplier::GetValueInEncounter(Act
     SpellInfo const* spell = ActionSpell(botAI, action);
     if (!spell || !target || !target->HasAura(Id(Aq40Spells::SPELL_WYVERN_STING)))
         return 1.0f;
-    for (SpellEffectInfo const& effect : spell->GetEffects())
-        if (effect.Effect == SPELL_EFFECT_DISPEL)
+    // for (SpellEffectInfo const& effect : spell->GetEffects())
+    for (uint8 i = 0; i < MAX_SPELL_EFFECTS; i++)
+        if (spell->Effect[i] == SPELL_EFFECT_DISPEL)
             return 0.0f;
     return 1.0f;
 }
@@ -353,7 +354,7 @@ float TwinEmperorsSkipImmuneTargetsMultiplier::GetValueInEncounter(Action* actio
     if (IsOwnAction(action) || !IsHostileTarget(bot, action))
         return 1.0f;
     SpellInfo const* spell = ActionSpell(botAI, action);
-    return spell && action->GetTarget()->IsImmunedToDamage(bot, spell) ? 0.0f : 1.0f;
+    return spell && action->GetTarget()->IsImmunedToSpell(spell) ? 0.0f : 1.0f;
 }
 
 float TwinEmperorsVeklorThreatCapMultiplier::GetValueInEncounter(Action* action)

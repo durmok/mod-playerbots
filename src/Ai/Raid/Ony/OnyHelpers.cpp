@@ -37,7 +37,7 @@ bool IsHoldExpired(Player* bot, Unit* onyxia)
 
     std::shared_lock lock(holdStateMutex);
     auto const it = holdStates.find(bot->GetInstanceId());
-    return it != holdStates.end() && it->second.onyxia == onyxia->GetGUID() && it->second.expired;
+    return it != holdStates.end() && it->second.onyxia == onyxia->GetObjectGuid() && it->second.expired;
 }
 
 bool IsHoldTimeUp(Player* bot, Unit* onyxia)
@@ -53,7 +53,7 @@ bool IsHoldTimeUp(Player* bot, Unit* onyxia)
     {
         std::shared_lock lock(holdStateMutex);
         auto const it = holdStates.find(instanceId);
-        if (it != holdStates.end() && it->second.onyxia == onyxia->GetGUID())
+        if (it != holdStates.end() && it->second.onyxia == onyxia->GetObjectGuid())
         {
             if (it->second.expired)
                 return true;
@@ -65,7 +65,7 @@ bool IsHoldTimeUp(Player* bot, Unit* onyxia)
 
     std::unique_lock lock(holdStateMutex);
     HoldState& state = holdStates[instanceId];
-    if (state.onyxia != onyxia->GetGUID())
+    if (state.onyxia != onyxia->GetObjectGuid())
     {
         state = { onyxia->GetGUID(), now, false };
         return false;
@@ -81,7 +81,7 @@ constexpr std::array<CurrentSpellTypes, 3> ATTACK_SPELL_TYPES = { CURRENT_AUTORE
 bool IsSpellAimedAt(Player* bot, CurrentSpellTypes type, Unit const& target)
 {
     Spell* spell = bot->GetCurrentSpell(type);
-    return spell && spell->m_targets.GetUnitTargetGUID() == target.GetGUID();
+    return spell && spell->m_targets.GetUnitTargetGUID() == target.GetObjectGuid();
 }
 
 }
@@ -93,9 +93,11 @@ bool IsOnyxia(Unit* unit)
 
 Unit* FindOnyxia(Player* bot)
 {
-    for (auto const& [guid, ref] : bot->GetThreatMgr().GetThreatenedByMeList())
+    // for (auto const& [guid, ref] : bot->GetThreatMgr().GetThreatenedByMeList())
+    HostileReference* ref = bot->GetHostileRefManager().getFirst();
+    while (ref)
     {
-        Unit* unit = ref->GetOwner();
+        Unit* unit = ref->getSourceUnit();
         if (IsOnyxia(unit))
             return unit->IsInWorld() ? unit : nullptr;
     }
@@ -147,7 +149,7 @@ bool MustHoldPhaseThreeThreat(Player* bot, Unit* onyxia, float requiredLead)
     if (!mainTank || mainTank == bot || mainTank->GetMap() != onyxia->GetMap())
         return false;
 
-    ThreatManager const& threatMgr = onyxia->GetThreatMgr();
+    ThreatManager & threatMgr = onyxia->GetThreatMgr();
     if (threatMgr.GetThreat(mainTank) - threatMgr.GetThreat(bot) >= requiredLead)
         return false;
 

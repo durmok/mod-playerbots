@@ -8,10 +8,10 @@
 #define PLAYERBOTS_LOCALECOLUMNS_H
 
 #include "Common.h"
-#include "DatabaseEnv.h"
+#include "DatabaseEnv2.h"
 #include "Field.h"
 #include "Log.h"
-#include "QueryResult.h"
+#include "QueryResult2.h"
 #include <functional>
 #include <string>
 #include <unordered_set>
@@ -23,6 +23,8 @@ struct LocaleColumn
     std::string Column;
 };
 
+inline bool IsLocaleRegistered(LocaleConstant locale) { return locale < TOTAL_LOCALES && localeNames[locale]; }
+
 // Registered non-enUS locales with a column in the table; the rest fall back to enUS instead of breaking the query.
 // Blocking query: call at startup on the world thread and cache the result.
 template <class DatabasePool>
@@ -30,7 +32,7 @@ std::vector<LocaleColumn> GetLocaleColumns(DatabasePool& db, std::string const& 
                                            std::function<std::string(LocaleConstant)> const& columnName)
 {
     std::unordered_set<std::string> existing;
-    if (QueryResult result = db.Query("SELECT `COLUMN_NAME` FROM `information_schema`.`COLUMNS` "
+    if (QueryResult2 result = db.Query("SELECT `COLUMN_NAME` FROM `information_schema`.`COLUMNS` "
                                       "WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = '{}'",
                                       table))
     {

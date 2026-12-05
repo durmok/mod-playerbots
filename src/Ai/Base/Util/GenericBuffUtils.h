@@ -27,7 +27,7 @@ bool IsGroupEligibleForBuffMode(Group const* group, AutoPartyBuffMode mode);
 
 // True when the buff should be (re)cast: topped off toward full duration during an
 // out-of-combat force-rebuff, below baseBeforeDuration ms remaining otherwise.
-bool BuffBelowRefreshTarget(PlayerbotAI* botAI, Aura* aura, uint32 baseBeforeDuration);
+bool BuffBelowRefreshTarget(PlayerbotAI* botAI, Aura const* aura, uint32 baseBeforeDuration);
 
 bool IsGroupVariantEnabled(Player* bot, std::string const& name);
 

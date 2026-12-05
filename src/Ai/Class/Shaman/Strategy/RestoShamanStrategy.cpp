@@ -18,7 +18,7 @@ void RestoShamanStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
     GenericShamanStrategy::InitTriggers(triggers);
 
     // Totem Triggers
-    triggers.push_back(new TriggerNode("call of the elements", { NextAction("call of the elements", 60.0f) }));
+    // triggers.push_back(new TriggerNode("call of the elements", { NextAction("call of the elements", 60.0f) }));
     triggers.push_back(new TriggerNode("low health", { NextAction("stoneclaw totem", 40.0f) }));
     triggers.push_back(new TriggerNode("medium mana", { NextAction("mana tide totem", ACTION_HIGH + 5) }));
 

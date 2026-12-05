@@ -9,7 +9,7 @@
 
 #include <vector>
 
-#include "Position.h"
+// #include "Position.h"
 #include "Value.h"
 
 class PlayerbotAI;

@@ -7,7 +7,7 @@
 #ifndef PLAYERBOTS_ZGHELPERS_H
 #define PLAYERBOTS_ZGHELPERS_H
 
-#include "Define.h"
+#include "Platform/Define.h"
 
 namespace ZulGurubHelpers
 {
