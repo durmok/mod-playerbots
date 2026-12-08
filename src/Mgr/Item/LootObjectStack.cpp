@@ -333,6 +333,8 @@ bool LootObject::IsLootPossible(Player* bot)
     Creature* creature = botAI->GetCreature(guid);
     if (creature && creature->getDeathState() == DeathState::Corpse)
     {
+        if (creature->loot.roundRobinPlayer == bot->GetGUID())
+            return true;
         // Gathering does not need loot rights.
         if (!bot->isAllowedToLoot(creature) && !IsGatheringSkill(skillId))
             return false;
@@ -532,7 +534,7 @@ LootObject LootObjectStack::GetLoot(float maxDistance) { return GetNearest(maxDi
 
 LootObject LootObjectStack::GetNearest(float maxDistance)
 {
-    availableLoot.shrink(time(nullptr) - 30);
+    // availableLoot.shrink(time(nullptr) - 30);
 
     LootObject nearest;
     float nearestDistance = std::numeric_limits<float>::max();

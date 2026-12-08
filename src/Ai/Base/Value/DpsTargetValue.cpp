@@ -9,6 +9,11 @@
 #include "Playerbots.h"
 #include "Strategy.h"
 
+bool IsPriorTarget(Unit* attacker)
+{
+    return attacker->IsTotem() || attacker->IsSummon();
+}
+
 class FindMaxThreatGapTargetStrategy : public FindTargetStrategy
 {
 public:
@@ -81,6 +86,9 @@ public:
     }
     bool IsBetter(Unit* new_unit, Unit* old_unit)
     {
+        if (IsPriorTarget(new_unit) && !IsPriorTarget(old_unit)) {
+            return true;
+        }
         float new_time = new_unit->GetHealth() / dps_;
         float old_time = old_unit->GetHealth() / dps_;
         // [5-30] > (5-0] > (20-inf)
@@ -163,6 +171,9 @@ public:
     }
     bool IsBetter(Unit* new_unit, Unit* old_unit)
     {
+        if (IsPriorTarget(new_unit) && !IsPriorTarget(old_unit)) {
+            return true;
+        }
         float new_time = new_unit->GetHealth() / dps_;
         float old_time = old_unit->GetHealth() / dps_;
         int new_level = GetIntervalLevel(new_unit);
@@ -233,6 +244,9 @@ public:
     }
     bool IsBetter(Unit* new_unit, Unit* old_unit)
     {
+        if (IsPriorTarget(new_unit) && !IsPriorTarget(old_unit)) {
+            return true;
+        }
         float new_time = new_unit->GetHealth() / dps_;
         float old_time = old_unit->GetHealth() / dps_;
         // [5-20] > (5-0] > (20-inf)
@@ -274,7 +288,7 @@ Unit* DpsTargetValue::Calculate()
 {
     GuidSet const exclusions = GatherStrategyTargetExclusions(botAI, TargetValueExclusionType::DpsTarget);
     Unit* rti = RtiTargetValue::Calculate();
-    if (rti && exclusions.find(rti->GetGUID()) == exclusions.end())
+    if (rti && exclusions.find(rti->GetGUID()) == exclusions.end() && rti->IsInCombat())
         return rti;
 
     float dps = AI_VALUE(float, "estimated group dps");
@@ -324,7 +338,7 @@ Unit* DpsAoeTargetValue::Calculate()
 {
     GuidSet const exclusions = GatherStrategyTargetExclusions(botAI, TargetValueExclusionType::DpsTarget);
     Unit* rti = RtiTargetValue::Calculate();
-    if (rti && exclusions.find(rti->GetGUID()) == exclusions.end())
+    if (rti && exclusions.find(rti->GetGUID()) == exclusions.end() && rti->IsInCombat())
         return rti;
 
     FindMaxHpTargetStrategy strategy(botAI);
