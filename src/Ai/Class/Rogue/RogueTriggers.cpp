@@ -142,7 +142,7 @@ bool RuptureForHungerTrigger::IsActive()
     if (!bot->HasSpell(SPELL_HUNGER_FOR_BLOOD))
         return false;
 
-    Aura* hfb = bot->GetAura(SPELL_HUNGER_FOR_BLOOD_AURA, bot->GetGUID());
+    SpellAuraHolder* hfb = bot->GetSpellAuraHolder(SPELL_HUNGER_FOR_BLOOD_AURA, bot->GetGUID());
     if (hfb && hfb->GetDuration() > HFB_REFRESH_EARLY_MS)
         return false;
 
@@ -150,7 +150,7 @@ bool RuptureForHungerTrigger::IsActive()
     if (!target || !target->IsAlive())
         return false;
 
-    if (target->HasAuraState(AURA_STATE_BLEEDING))
+    if (target->IsBleeding())
         return false;
 
     uint32 cp = bot->GetComboPoints();

@@ -11,8 +11,8 @@
 #include "PlayerbotAIConfig.h"
 #include "Playerbots.h"
 #include "ServerFacade.h"
-#include "Spell.h"
-#include "SpellAuraEffects.h"
+#include "Spells/Spell.h"
+#include "SpellAuras.h"
 #include "TargetValue.h"
 #include "Value.h"
 
@@ -37,8 +37,8 @@ bool NoFirestarterStrategyTrigger::IsActive()
 bool NoManaGemTrigger::IsActive()
 {
     static const std::vector<uint32> gemIds = {
-        33312,  // Mana Sapphire
-        22044,  // Mana Emerald
+        // 33312,  // Mana Sapphire
+        // 22044,  // Mana Emerald
         8008,   // Mana Ruby
         8007,   // Mana Citrine
         5513,   // Mana Jade
@@ -61,17 +61,38 @@ bool ArcaneIntellectTrigger::IsActive()
 bool MageArmorTrigger::IsActive()
 {
     Unit* target = GetTarget();
+    /*
     return botAI->HasSpell("mage armor") && !botAI->HasAura("mage armor", target) &&
            !botAI->HasAura("ice armor", target) && !botAI->HasAura("frost armor", target) &&
            !botAI->HasAura("molten armor", target);
+    */
+    for (auto spell : {"mage armor", "ice armor", "frost armor"})
+        if (botAI->HasSpell(spell))
+            return !botAI->HasAura(spell, target);
+    return false;
+}
+
+bool IceArmorTrigger::IsActive()
+{
+    Unit* target = GetTarget();
+    for (auto spell : {"ice armor", "frost armor"})
+        if (botAI->HasSpell(spell))
+            return !botAI->HasAura(spell, target);
+    return false;
 }
 
 bool MoltenArmorTrigger::IsActive()
 {
     Unit* target = GetTarget();
+    /*
     return botAI->HasSpell("molten armor") && !botAI->HasAura("molten armor", target) &&
            !botAI->HasAura("ice armor", target) && !botAI->HasAura("frost armor", target) &&
            !botAI->HasAura("mage armor", target);
+    */
+    for (auto spell : {"molten armor", "mage armor", "ice armor", "frost armor"})
+        if (botAI->HasSpell(spell))
+            return !botAI->HasAura(spell, target);
+    return false;
 }
 
 bool FrostNovaOnTargetTrigger::IsActive()
@@ -108,7 +129,7 @@ bool NoFocusMagicTrigger::IsActive()
         if (!member || member == bot || !member->IsAlive())
             continue;
 
-        if (member->HasAura(SPELL_FOCUS_MAGIC, bot->GetGUID()))
+        if (member->HasAura(SPELL_FOCUS_MAGIC))
             return false;
     }
     return true;
@@ -129,7 +150,7 @@ bool FlamestrikeNearbyTrigger::IsActive()
 {
     for (uint32 spellId : FLAMESTRIKE_SPELL_IDS)
     {
-        Aura* aura = bot->GetAura(spellId, bot->GetGUID());
+        SpellAuraHolder* aura = bot->GetSpellAuraHolder(spellId);
         if (!aura)
             continue;
 

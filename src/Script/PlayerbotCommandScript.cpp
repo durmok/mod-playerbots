@@ -1,3 +1,4 @@
+#ifdef false
 /*
  * This file is part of the mod-playerbots module for AzerothCore. See AUTHORS file for Copyright
  * information; released under GNU GPL v2 license, redistribute/modify under version 2 of the License,
@@ -14,7 +15,7 @@
 #include "RandomPlayerbotMgr.h"
 #include "ScriptMgr.h"
 
-using namespace Acore::ChatCommands;
+using namespace MaNGOS::ChatCommands;
 
 class playerbots_commandscript : public CommandScript
 {
@@ -116,7 +117,7 @@ public:
         return GuildTaskMgr::HandleConsoleCommand(handler, args);
     }
 
-    static bool HandlePerfMonCommand(ChatHandler* /*handler*/, char const* args)
+    static bool HandlePerfMonCommand(ChatHandler* handler, char const* args)
     {
         if (!strcmp(args, "reset"))
         {
@@ -211,7 +212,7 @@ public:
         }
     }
 
-    static bool HandleViewLinkedAccountsCommand(ChatHandler* handler, char const* /*args*/)
+    static bool HandleViewLinkedAccountsCommand(ChatHandler* handler, char const* args)
     {
         Player* player = handler->GetSession()->GetPlayer();
 
@@ -257,3 +258,5 @@ public:
 };
 
 void AddPlayerbotsCommandscripts() { new playerbots_commandscript(); }
+
+#endif

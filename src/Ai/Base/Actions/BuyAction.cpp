@@ -55,7 +55,7 @@ bool BuyAction::Execute(Event event)
             m_items_sorted.erase(std::remove_if(m_items_sorted.begin(), m_items_sorted.end(),
                                                 [](VendorItem* i)
                                                 {
-                                                    ItemTemplate const* proto = sObjectMgr->GetItemTemplate(i->item);
+                                                    ItemTemplate const* proto = sObjectMgr.GetItemTemplate(i->item);
                                                     return !proto;
                                                 }),
                                  m_items_sorted.end());
@@ -72,7 +72,7 @@ bool BuyAction::Execute(Event event)
             std::unordered_map<uint32, std::pair<float, uint32>> itemScores;
             for (VendorItem const* vendorItem : m_items_sorted)
             {
-                ItemTemplate const* proto = sObjectMgr->GetItemTemplate(vendorItem->item);
+                ItemTemplate const* proto = sObjectMgr.GetItemTemplate(vendorItem->item);
                 itemScores[vendorItem->item] = {calculator.CalculateItem(vendorItem->item),
                                                 proto ? proto->ItemLevel : 0};
             }
@@ -92,7 +92,7 @@ bool BuyAction::Execute(Event event)
             for (auto& tItem : m_items_sorted)
             {
                 uint32 maxPurchases = 1;  // Default to buying once
-                ItemTemplate const* proto = sObjectMgr->GetItemTemplate(tItem->item);
+                ItemTemplate const* proto = sObjectMgr.GetItemTemplate(tItem->item);
                 if (!proto)
                     continue;
 
@@ -192,7 +192,7 @@ bool BuyAction::Execute(Event event)
             for (ItemIds::iterator i = itemIds.begin(); i != itemIds.end(); i++)
             {
                 uint32 itemId = *i;
-                ItemTemplate const* proto = sObjectMgr->GetItemTemplate(itemId);
+                ItemTemplate const* proto = sObjectMgr.GetItemTemplate(itemId);
                 if (!proto)
                     continue;
 
@@ -226,6 +226,7 @@ bool BuyAction::CanAfford(VendorItem const* tItem, ItemTemplate const* proto, Cr
     if (tItem->maxcount != 0 && vendor->GetVendorItemCurrentCount(tItem) < proto->BuyCount)
         return false;
 
+    /*
     // Non-gold costs (honor / arena points, token items, personal arena rating).
     if (tItem->ExtendedCost)
     {
@@ -245,6 +246,7 @@ bool BuyAction::CanAfford(VendorItem const* tItem, ItemTemplate const* proto, Cr
         if (bot->GetMaxPersonalArenaRatingRequirement(iece->reqarenaslot) < iece->reqpersonalarenarating)
             return false;
     }
+    */
 
     return true;
 }
@@ -266,7 +268,7 @@ bool BuyAction::BuyItem(VendorItemData const* tItems, ObjectGuid vendorguid, Ite
         if (botAI->HasCheat(BotCheatMask::gold))
             bot->SetMoney(10000000);
 
-        bot->BuyItemFromVendorSlot(vendorguid, slot, itemId, 1, NULL_BAG, NULL_SLOT);
+        bot->BuyItemFromVendor(vendorguid, itemId, 1, NULL_BAG, NULL_SLOT);
 
         if (botAI->HasCheat(BotCheatMask::gold))
             bot->SetMoney(botMoney);

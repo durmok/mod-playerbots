@@ -7,7 +7,7 @@
 #include "MCMultipliers.h"
 #include "AttackAction.h"
 #include "ChooseTargetActions.h"
-#include "DKActions.h"
+// #include "DKActions.h"
 #include "DruidActions.h"
 #include "GenericSpellActions.h"
 #include "HunterActions.h"
@@ -29,8 +29,8 @@ static bool IsDpsBotWithAoeAction(Player* bot, Action* action)
     {
         if (dynamic_cast<DpsAoeAction*>(action) || dynamic_cast<CastConsecrationAction*>(action) ||
             dynamic_cast<CastStarfallAction*>(action) || dynamic_cast<CastWhirlwindAction*>(action) ||
-            dynamic_cast<CastMagmaTotemAction*>(action) || dynamic_cast<CastExplosiveTrapAction*>(action) ||
-            dynamic_cast<CastDeathAndDecayAction*>(action))
+            dynamic_cast<CastMagmaTotemAction*>(action) || dynamic_cast<CastExplosiveTrapAction*>(action)/* ||
+            dynamic_cast<CastDeathAndDecayAction*>(action)*/)
             return true;
 
         if (auto castSpellAction = dynamic_cast<CastSpellAction*>(action))
@@ -132,7 +132,7 @@ float GolemaggMultiplier::GetValue(Action* action)
             return 0.0f;
 
         // Backed-off melee stay out until their whole Magma Splash stack expires (30s after the last application).
-        Aura* splash = bot->GetAura(SPELL_MAGMA_SPLASH);
+        SpellAuraHolder* splash = bot->GetSpellAuraHolder(SPELL_MAGMA_SPLASH);
         bool backedOff = splash && splash->GetStackAmount() >= MAGMA_SPLASH_BACK_OFF_STACKS;
         bool engagesBoss = !dynamic_cast<McGolemaggBackOffAction*>(action) &&
                            (dynamic_cast<AttackAction*>(action) || dynamic_cast<MeleeAction*>(action) ||
@@ -167,24 +167,30 @@ float MajordomoReflectionMultiplier::GetValue(Action* action)
     if (!spellAction)
         return 1.0f;
 
-    SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(AI_VALUE2(uint32, "spell id", spellAction->getSpell()));
+    SpellInfo const* spellInfo = sSpellMgr.GetSpellInfo(AI_VALUE2(uint32, "spell id", spellAction->getSpell()));
     if (!spellInfo)
         return 1.0f;
 
     // The core's own tests: Spell::m_canReflect, and Unit::DealDamage for Damage Shield procs.
     auto const canReflect = [](SpellInfo const* info)
     {
-        return info && info->DmgClass == SPELL_DAMAGE_CLASS_MAGIC && !info->HasAttribute(SPELL_ATTR0_IS_ABILITY) &&
-               !info->HasAttribute(SPELL_ATTR1_NO_REFLECTION) && !info->HasAttribute(SPELL_ATTR0_NO_IMMUNITIES) &&
+        return info && info->DmgClass == SPELL_DAMAGE_CLASS_MAGIC && !info->HasAttribute(SPELL_ATTR_IS_ABILITY) &&
+               !info->HasAttribute(SPELL_ATTR_EX_NO_REFLECTION) && !info->HasAttribute(SPELL_ATTR_NO_IMMUNITIES) &&
                !info->IsPassive() && (!info->IsPositive() || info->HasEffect(SPELL_EFFECT_DISPEL));
     };
     bool reflectable = canReflect(spellInfo);
     // A channel like Arcane Missiles is not reflected itself, but the spells it triggers are.
-    for (SpellEffectInfo const& effect : spellInfo->GetEffects())
-        reflectable = reflectable || (effect.TriggerSpell && canReflect(sSpellMgr->GetSpellInfo(effect.TriggerSpell)));
+    // for (SpellEffectInfo const& effect : spellInfo->GetEffects())
+    for (uint8 i = 0; i < MAX_SPELL_EFFECTS; i++)
+    {
+        auto effect = spellInfo->GetEffect(i);
+        if (!effect.Effect)
+            break;
+        reflectable = reflectable || (effect.TriggerSpell && canReflect(sSpellMgr.GetSpellInfo(effect.TriggerSpell)));
+    }
 
     bool const meleeHit =
-        spellInfo->DmgClass == SPELL_DAMAGE_CLASS_MELEE && !(spellInfo->GetSchoolMask() & SPELL_SCHOOL_MASK_HOLY);
+        spellInfo->DmgClass == SPELL_DAMAGE_CLASS_MELEE && !(spellInfo->GetSpellSchoolMask() & SPELL_SCHOOL_MASK_HOLY);
     if (!reflectable && !meleeHit)
         return 1.0f;
 

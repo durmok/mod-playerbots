@@ -76,7 +76,7 @@ bool PullStrategy::HasTarget() const { return GetTarget() != nullptr; }
 
 void PullStrategy::SetTarget(Unit* target)
 {
-    botAI->GetAiObjectContext()->GetValue<ObjectGuid>("pull strategy target")->Set(target ? target->GetGUID() : ObjectGuid::Empty);
+    botAI->GetAiObjectContext()->GetValue<ObjectGuid>("pull strategy target")->Set(target ? target->GetObjectGuid() : ObjectGuid::Empty);
 }
 
 std::string PullStrategy::GetPullActionName() const
@@ -103,10 +103,26 @@ std::string PullStrategy::GetSpellName() const
         return spellName;
 
     Item* equippedWeapon = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED);
-    if (equippedWeapon && equippedWeapon->GetTemplate()->SubClass == ITEM_SUBCLASS_WEAPON_THROWN)
-        return "throw";
+    if (!equippedWeapon)
+        return spellName;
 
-    return spellName;
+    ItemTemplate const* itemTemplate = equippedWeapon->GetTemplate();
+    if (!itemTemplate)
+        return spellName;
+
+    switch (itemTemplate->SubClass)
+    {
+        case ITEM_SUBCLASS_WEAPON_THROWN:
+            return "throw";
+        case ITEM_SUBCLASS_WEAPON_GUN:
+            return "shoot gun";
+        case ITEM_SUBCLASS_WEAPON_BOW:
+            return "shoot bow";
+        case ITEM_SUBCLASS_WEAPON_CROSSBOW:
+            return "shoot crossbow";
+        default:
+            return spellName;
+    }
 }
 
 float PullStrategy::GetRange() const
@@ -116,7 +132,7 @@ float PullStrategy::GetRange() const
     if (bot && !spellName.empty())
     {
         uint32 const spellId = botAI->GetAiObjectContext()->GetValue<uint32>("spell id", spellName)->Get();
-        if (SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId))
+        if (SpellInfo const* spellInfo = sSpellMgr.GetSpellInfo(spellId))
             return bot->GetSpellMaxRangeForTarget(GetTarget(), spellInfo) - CONTACT_DISTANCE;
     }
 
@@ -152,7 +168,7 @@ bool HasAmmoFor(Player* bot, Item const* weapon)
         return true;
 
     uint32 const ammoId = bot->GetUInt32Value(PLAYER_AMMO_ID);
-    ItemTemplate const* ammo = ammoId ? sObjectMgr->GetItemTemplate(ammoId) : nullptr;
+    ItemTemplate const* ammo = ammoId ? sObjectMgr.GetItemPrototype(ammoId) : nullptr;
     return ammo && ammo->Class == ITEM_CLASS_PROJECTILE && ammo->SubClass == neededAmmo &&
            bot->HasItemCount(ammoId, 1);
 }
@@ -167,7 +183,7 @@ bool PullStrategy::CanDoPullAction(Unit* target)
     if (!target->IsInWorld() || target->GetMapId() != bot->GetMapId())
         return false;
 
-    if (GetPullActionNameFor(target) == "shoot")
+    if (!GetPullActionNameFor(target).empty())
     {
         Item const* weapon = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED);
         if (!weapon || !HasAmmoFor(bot, weapon))
@@ -202,6 +218,9 @@ float PullMultiplier::GetValue(Action* action)
     if (!strategy || !strategy->HasTarget() || !action)
         return 1.0f;
 
+    if (action->getName() == "follow")
+        return 0.0f;
+
     if (!strategy->IsPullPendingToStart() && !strategy->HasPullStarted())
         return 1.0f;
 
@@ -213,7 +232,7 @@ float PullMultiplier::GetValue(Action* action)
         actionName == "pull action" ||
         actionName == "return to pull position" ||
         actionName == "pull end" ||
-        actionName == "follow" ||
+        // actionName == "follow" ||
         actionName == "set facing")
         return 1.0f;
 

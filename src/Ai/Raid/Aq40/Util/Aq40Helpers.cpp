@@ -8,18 +8,21 @@
 #include "AiFactory.h"
 #include "DBCStores.h"
 #include "EncounterHelpers.h"
-#include "InstanceScript.h"
+#include "InstanceData.h"
+#include "InstanceData.h"
 #include "LastMovementValue.h"
 #include "MoveSpline.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
-#include "PathGenerator.h"
+#include "PathFinder.h"
 #include "Playerbots.h"
+#include "ScriptedInstance.h"
 #include "Spell.h"
 #include "SpellAuras.h"
 #include "SpellMgr.h"
 #include "Timer.h"
 #include "TotemsShamanStrategy.h"
+#include "Totem.h"
 #include <algorithm>
 #include <cmath>
 #include <iterator>
@@ -77,7 +80,7 @@ float GlareEscapeBearing(float bearing, float distance, float facing, float dire
 
 bool OnCthunFloor(WorldObject* probe, float x, float y)
 {
-    return probe->GetMapHeight(x, y, CTHUN_CENTER.GetPositionZ() + CTHUN_FLOOR_PROBE_HEIGHT) >
+    return probe->GetMap()->GetHeight(x, y, CTHUN_CENTER.GetPositionZ() + CTHUN_FLOOR_PROBE_HEIGHT) >
            CTHUN_CENTER.GetPositionZ() - CTHUN_FLOOR_TOLERANCE;
 }
 
@@ -186,7 +189,7 @@ Unit* GetSkeramTarget(Player* bot)
     if (PlayerbotAI::IsTank(bot))
         return GetOwnedTarget(bot);
     Aq40InstanceState& state = Aq40State(bot->GetInstanceId());
-    auto side = state.skeramMemberPlatform.find(bot->GetGUID());
+    auto side = state.skeramMemberPlatform.find(bot->GetObjectGuid());
     if (side == state.skeramMemberPlatform.end())
         return nullptr;
     Creature* original = nullptr;
@@ -307,7 +310,7 @@ bool IsCthunEyeMelee(Player* bot)
     if (IsCthunPhase2(bot))
         return false;
     Aq40InstanceState const& state = Aq40State(bot->GetInstanceId());
-    auto found = state.cthunSpots.find(bot->GetGUID());
+    auto found = state.cthunSpots.find(bot->GetObjectGuid());
     return found != state.cthunSpots.end() && CTHUN_SLOTS[found->second].kind == CthunSlotKind::EyeMelee;
 }
 
@@ -428,7 +431,7 @@ Position GlareDodge(PlayerbotAI* botAI, Unit* eye, float bearing, float distance
             break;
         radius = std::max(GLARE_MIN_RADIUS, radius - GLARE_STEP_IN);
     }
-    goal.m_positionZ = bot->GetPositionZ();
+    goal.z = bot->GetPositionZ();
     cache.glareDodgeTime = now;
     cache.glareDodge = goal;
     return goal;
@@ -472,10 +475,10 @@ bool GetCthunGoal(PlayerbotAI* botAI, Position& goal, CthunGoalKind& kind)
         return false;
     // The first three Eye Beams (3, 6 and 9 s) all go to the puller. He stays where he entered, alone, until the
     // raid has spread, or the opening beams chain through the raid still coming down the slope.
-    if (bot->GetGUID() == state.cthunPuller && ElapsedSinceEncounterStart(bot) < CTHUN_PULLER_HOLD_MS)
+    if (bot->GetObjectGuid() == state.cthunPuller && ElapsedSinceEncounterStart(bot) < CTHUN_PULLER_HOLD_MS)
     {
         // A Moon puller the Eye saw on his way in goes on to the pull spot while the opening beams land on him.
-        if (Group* group = bot->GetGroup(); group && group->GetTargetIcon(CTHUN_PULLER_ICON) == bot->GetGUID())
+        if (Group* group = bot->GetGroup(); group && group->GetTargetIcon(CTHUN_PULLER_ICON) == bot->GetObjectGuid())
         {
             kind = CthunGoalKind::PullerHold;
             goal = CTHUN_PULL_SPOT;
@@ -525,7 +528,7 @@ bool GetCthunGoalOfKind(PlayerbotAI* botAI, Position& goal, CthunGoalKind wanted
 bool IsTwinPlatformTankBot(Player* bot)
 {
     Aq40InstanceState const& state = Aq40State(bot->GetInstanceId());
-    return state.twinSides && (bot->GetGUID() == state.twinTanks[0] || bot->GetGUID() == state.twinTanks[1]);
+    return state.twinSides && (bot->GetObjectGuid() == state.twinTanks[0] || bot->GetObjectGuid() == state.twinTanks[1]);
 }
 
 bool IsTwinDamageRole(Player* bot)
@@ -556,11 +559,11 @@ Aq40Encounter GetCurrentEncounter(Player* bot)
 {
     if (bot->GetMapId() != AQ40_MAP_ID)
         return Aq40Encounter::None;
-    InstanceScript* instance = bot->GetInstanceScript();
+    InstanceData* instance = bot->GetInstanceData();
     if (!instance)
         return Aq40Encounter::None;
     for (uint32 id = Id(Aq40Encounter::Skeram); id <= Id(Aq40Encounter::Cthun); ++id)
-        if (instance->GetBossState(id) == IN_PROGRESS)
+        if (instance->GetData(id) == IN_PROGRESS)
             return static_cast<Aq40Encounter>(id);
     return Aq40Encounter::None;
 }
@@ -580,7 +583,7 @@ bool Whirling(Unit* unit)
 
 uint32 Stacks(Unit* unit, uint32 spell)
 {
-    Aura* aura = unit ? unit->GetAura(spell) : nullptr;
+    SpellAuraHolder* aura = unit ? unit->GetSpellAuraHolder(spell) : nullptr;
     return aura ? aura->GetStackAmount() : 0;
 }
 
@@ -651,15 +654,16 @@ void StopAttacking(Player* player)
 SpellInfo const* SpellFor(PlayerbotAI* botAI, std::string const& name)
 {
     uint32 id = botAI->GetAiObjectContext()->GetValue<uint32>("spell id", name)->Get();
-    return sSpellMgr->GetSpellInfo(id);
+    return sSpellMgr.GetSpellInfo(id);
 }
 
 bool TryCast(PlayerbotAI* botAI, std::string const& name, Unit* target)
 {
     Player* player = botAI->GetBot();
     SpellInfo const* spell = SpellFor(botAI, name);
-    if (!spell || !target || player->HasUnitState(UNIT_STATE_CASTING) || !player->IsWithinLOSInMap(target) ||
-        player->GetDistance(target) > spell->GetMaxRange(spell->IsPositive(), player) ||
+    SpellRangeEntry const* srange = sSpellRangeStore.LookupEntry(spell->rangeIndex);
+    if (!spell || !target || player->IsNonMeleeSpellCasted() || !player->IsWithinLOSInMap(target) ||
+        player->GetDistance(target) > srange->maxRange ||
         target->IsImmunedToSpell(spell))
         return false;
     if (player->isMoving() && spell->CalcCastTime())
@@ -738,7 +742,8 @@ Creature* GetBoss(Player* bot)
 
 Creature* GetCthunBody(Player* bot)
 {
-    InstanceScript* instance = bot->GetInstanceScript();
+    InstanceData* instance = bot->GetInstanceData();
+    instance->GetGuid((uint32) Aq40Encounter::Cthun);
     return instance ? instance->GetCreature(Id(Aq40Encounter::Cthun)) : nullptr;
 }
 
@@ -856,22 +861,22 @@ bool IsActingTracker(Player* bot)
 {
     Aq40InstanceState& state = Aq40State(bot->GetInstanceId());
     uint32 const now = getMSTime();
-    if (state.tracker && state.tracker != bot->GetGUID() && getMSTimeDiff(state.trackerSeen, now) < TRACKER_INTERVAL_MS)
+    if (state.tracker && state.tracker != bot->GetObjectGuid() && getMSTimeDiff(state.trackerSeen, now) < TRACKER_INTERVAL_MS)
         return false;
-    state.tracker = bot->GetGUID();
+    state.tracker = bot->GetObjectGuid();
     state.trackerSeen = now;
     return true;
 }
 
 void TrackEncounter(Player* bot)
 {
-    InstanceScript* instance = bot->GetInstanceScript();
+    InstanceData* instance = bot->GetInstanceData();
     Group* group = bot->GetGroup();
     if (!instance || !group)
         return;
     Aq40InstanceState& state = Aq40State(bot->GetInstanceId());
     Aq40Encounter current = GetCurrentEncounter(bot);
-    if (current != state.encounter || state.group != group->GetGUID())
+    if (current != state.encounter || state.group != group->GetId())
     {
         ObjectGuid const tracker = state.tracker;
         uint32 const trackerSeen = state.trackerSeen;
@@ -879,7 +884,7 @@ void TrackEncounter(Player* bot)
         state.tracker = tracker;
         state.trackerSeen = trackerSeen;
         state.encounter = current;
-        state.group = group->GetGUID();
+        state.group = group->GetId();
         state.encounterStart = getMSTime();
         state.twinLastSwap = state.encounterStart;
     }
@@ -975,7 +980,7 @@ bool SwapTanksOnStacks(Player* bot, uint32 aura, uint32 stacks)
             // The new main tank hands its adds back; AssignAddTanks gives them to the off-tanks on its next pass.
             // Otherwise an owned worm outscores the boss in GetOwnedTarget and pulls the main tank off Fankriss.
             for (auto it = state.owners.begin(); it != state.owners.end();)
-                if (it->second == tank->GetGUID() && it->first != boss->GetGUID())
+                if (it->second == tank->GetObjectGuid() && it->first != boss->GetObjectGuid())
                     it = state.owners.erase(it);
                 else
                     ++it;
@@ -1039,10 +1044,10 @@ void AssignSkeramPlatforms(Player* bot)
         std::array<Position, 3> found;
         for (uint32 index = 0; index < blinks.size(); ++index)
         {
-            SpellTargetPosition const* point = sSpellMgr->GetSpellTargetPosition(Id(blinks[index]), EFFECT_0);
+            SpellTargetPosition const* point = sSpellMgr.GetSpellTargetPosition(Id(blinks[index]));
             if (!point)
                 return;
-            found[index].Relocate(point->target_X, point->target_Y, point->target_Z);
+            found[index].Relocate(point->x, point->y, point->z);
         }
         state.skeramPlatforms = found;
         state.skeramPlatformTanks[SKERAM_CENTER_PLATFORM] = state.mainTank;
@@ -1132,7 +1137,7 @@ bool GetSkeramPlatform(PlayerbotAI* botAI, Position& platform)
 {
     Player* bot = botAI->GetBot();
     Aq40InstanceState const& state = Aq40State(bot->GetInstanceId());
-    auto it = state.skeramMemberPlatform.find(bot->GetGUID());
+    auto it = state.skeramMemberPlatform.find(bot->GetObjectGuid());
     if (!IsInEncounter(bot, Aq40Encounter::Skeram) || !state.skeramPlatforms || it == state.skeramMemberPlatform.end())
         return false;
     uint32 side = it->second;
@@ -1227,7 +1232,7 @@ void AssignHuhuranSoakers(Player* bot)
     state.huhuranSoakers.erase(std::remove_if(state.huhuranSoakers.begin(), state.huhuranSoakers.end(),
                                               [&](ObjectGuid guid) { return !GetMember(bot, guid); }),
                                state.huhuranSoakers.end());
-    SpellInfo const* spell = sSpellMgr->GetSpellInfo(Id(Aq40Spells::SPELL_POISON_BOLT));
+    SpellInfo const* spell = sSpellMgr.GetSpellInfo(Id(Aq40Spells::SPELL_POISON_BOLT));
     uint32 count = spell ? spell->MaxAffectedTargets : 0;
     std::vector<Player*> members = GetMembers(bot);
     std::stable_sort(
@@ -1241,14 +1246,14 @@ void AssignHuhuranSoakers(Player* bot)
         });
     for (Player* member : members)
         if (state.huhuranSoakers.size() < count && std::find(state.huhuranSoakers.begin(), state.huhuranSoakers.end(),
-                                                             member->GetGUID()) == state.huhuranSoakers.end())
-            state.huhuranSoakers.push_back(member->GetGUID());
+                                                             member->GetObjectGuid()) == state.huhuranSoakers.end())
+            state.huhuranSoakers.push_back(member->GetObjectGuid());
 }
 
 bool IsHuhuranSoaker(Player* bot)
 {
     GuidVector const& soakers = Aq40State(bot->GetInstanceId()).huhuranSoakers;
-    return std::find(soakers.begin(), soakers.end(), bot->GetGUID()) != soakers.end();
+    return std::find(soakers.begin(), soakers.end(), bot->GetObjectGuid()) != soakers.end();
 }
 
 Player* GetWyvernStungTank(Player* bot)
@@ -1310,7 +1315,7 @@ Position ViscidusRing(Player* player, Creature* boss)
     // The boss is usually held near the entrance, so the slot behind a ramp-bound bot is up the ramp. Fan those bots
     // out on the room-center side of the boss instead.
     if (Around(boss, ring, angle).GetPositionY() > VISCIDUS_RAMP_Y || player->GetPositionZ() > VISCIDUS_RAMP_Z)
-        angle = boss->GetAngle(&VISCIDUS_ROOM_CENTER) + (float(player->GetGUID().GetCounter() % 5) - 2.0f) * 0.35f;
+        angle = boss->GetAngle(&VISCIDUS_ROOM_CENTER) + (float(player->GetObjectGuid().GetCounter() % 5) - 2.0f) * 0.35f;
     return ViscidusClearSpot(player, boss, ring, angle, true);
 }
 
@@ -1483,8 +1488,8 @@ bool HasFrostWeaponProc(Player* bot)
             {
                 if (enchant->type[i] != ITEM_ENCHANTMENT_TYPE_COMBAT_SPELL)
                     continue;
-                SpellInfo const* proc = sSpellMgr->GetSpellInfo(enchant->spellid[i]);
-                if (proc && (proc->GetSchoolMask() & SPELL_SCHOOL_MASK_FROST))
+                SpellInfo const* proc = sSpellMgr.GetSpellInfo(enchant->spellid[i]);
+                if (proc && (proc->GetSpellSchoolMask() & SPELL_SCHOOL_MASK_FROST))
                     return true;
             }
         }
@@ -1522,7 +1527,8 @@ bool IsViscidusRingMelee(PlayerbotAI* botAI)
 bool HasViscidusWaterTotem(Player* bot)
 {
     constexpr float totemRange = 30.0f;
-    Creature* totem = bot->GetMap()->GetCreature(bot->m_SummonSlot[SUMMON_SLOT_TOTEM_WATER]);
+    // Creature* totem = bot->GetMap()->GetCreature(bot->m_SummonSlot[SUMMON_SLOT_TOTEM_WATER]);
+    Totem* totem = bot->GetTotem(TOTEM_SLOT_WATER);
     if (!totem || totem->GetDistance(bot) > totemRange)
         return false;
     uint32 const spell = totem->GetUInt32Value(UNIT_CREATED_BY_SPELL);
@@ -1535,10 +1541,15 @@ bool ViscidusShamanNeedsCleansingTotem(Player* bot)
     uint32 const cleansing = Id(Aq40Spells::SPELL_CLEANSING_TOTEM);
     if (bot->getClass() != CLASS_SHAMAN || !bot->HasSpell(cleansing))
         return false;
+    /*
     // Call of the Elements drops whatever the bar's water slot holds, so the bar must hold Cleansing too.
-    ActionButton const* water = bot->GetActionButton(TOTEM_BAR_SLOT_WATER);
+    MasterPlayer* mp = bot->GetSession()->GetMasterPlayer();
+    if (!mp)
+        return false;
+    ActionButton const* water = mp->GetActionButton(TOTEM_BAR_SLOT_WATER);
     if (!water || water->GetType() != ACTION_BUTTON_SPELL || water->GetAction() != cleansing)
         return true;
+    */
     return !HasViscidusWaterTotem(bot);
 }
 
@@ -1775,8 +1786,8 @@ Position TwinUnstuckSpot(Player* bot, Unit* emperor)
                        ? emperor->GetCombatReach() + TWIN_BURST_CLEARANCE + 2.0f
                        : TWIN_TANK_OFFSET;
     Position spot = sides[side];
-    spot.m_positionX += offset * std::cos(inward);
-    spot.m_positionY += offset * std::sin(inward);
+    spot.x += offset * std::cos(inward);
+    spot.y += offset * std::sin(inward);
     return spot;
 }
 
@@ -1788,7 +1799,7 @@ Position TwinWaitSpot(PlayerbotAI* botAI, Unit* veklor)
     auto spot = [&](float angle)
     {
         Position goal = Around(veklor, wait, angle);
-        bot->UpdateAllowedPositionZ(goal.GetPositionX(), goal.GetPositionY(), goal.m_positionZ);
+        bot->UpdateAllowedPositionZ(goal.GetPositionX(), goal.GetPositionY(), goal.z);
         return goal;
     };
     // On the ring already: hold the current bearing, no path search needed.
@@ -1830,7 +1841,8 @@ bool IsHoldingVeknilash(Player* bot)
 Creature* GetEmperorThatCannotReach(Player* bot)
 {
     for (Creature* emperor : GetUnits(bot))
-        if (IsTwinEmperor(emperor) && emperor->GetVictim() == bot && emperor->CanNotReachTarget())
+        // if (IsTwinEmperor(emperor) && emperor->GetVictim() == bot && emperor->CanNotReachTarget())
+        if (IsTwinEmperor(emperor) && emperor->GetVictim() == bot && !emperor->CantPathToVictim())
             return emperor;
     return nullptr;
 }
@@ -1870,7 +1882,7 @@ void AssignCthunSpots(Player* bot)
         if (!state.cthunPuller)
             for (Player* member : members)
                 if (Group* group = member->GetGroup();
-                    group && group->GetTargetIcon(CTHUN_PULLER_ICON) == member->GetGUID())
+                    group && group->GetTargetIcon(CTHUN_PULLER_ICON) == member->GetObjectGuid())
                     state.cthunPuller = member->GetGUID();
         if (!state.cthunPuller)
         {
@@ -2066,7 +2078,7 @@ bool StomachExitNeeded(Player* bot)
 bool GetCthunSpot(Player* bot, Position& spot)
 {
     Aq40InstanceState const& state = Aq40State(bot->GetInstanceId());
-    auto found = state.cthunSpots.find(bot->GetGUID());
+    auto found = state.cthunSpots.find(bot->GetObjectGuid());
     if (found == state.cthunSpots.end())
         return false;
     // Phase 2 stacks instead of keeping the phase-1 spread, which cost far more deaths and less damage on C'Thun.
@@ -2115,7 +2127,7 @@ bool IsCthunWeakened(Player* bot)
 bool IsCthunTentacleKiller(Player* bot)
 {
     GuidVector const& killers = Aq40State(bot->GetInstanceId()).cthunTentacleKillers;
-    return !InStomach(bot) && std::find(killers.begin(), killers.end(), bot->GetGUID()) != killers.end();
+    return !InStomach(bot) && std::find(killers.begin(), killers.end(), bot->GetObjectGuid()) != killers.end();
 }
 
 bool CthunMeleeBurn(PlayerbotAI* botAI)
@@ -2137,7 +2149,7 @@ void ClearStaleLastMove(PlayerbotAI* botAI)
 
 bool GetRouteStep(Player* bot, Position goal, bool allowPartial, Position& next)
 {
-    bot->UpdateAllowedPositionZ(goal.GetPositionX(), goal.GetPositionY(), goal.m_positionZ);
+    bot->UpdateAllowedPositionZ(goal.GetPositionX(), goal.GetPositionY(), goal.z);
     PathGenerator route(bot);
     if (!route.CalculatePath(goal.GetPositionX(), goal.GetPositionY(), goal.GetPositionZ()) || route.GetPath().empty())
         return false;
@@ -2218,7 +2230,7 @@ bool GetStomachExitGoal(PlayerbotAI* botAI, Position& goal)
 {
     if (!StomachExitNeeded(botAI->GetBot()))
         return false;
-    AreaTrigger const* exit = sObjectMgr->GetAreaTrigger(CTHUN_STOMACH_EXIT_TRIGGER);
+    AreaTriggerEntry const* exit = sObjectMgr.GetAreaTrigger(CTHUN_STOMACH_EXIT_TRIGGER);
     if (!exit)
         return false;
     goal.Relocate(exit->x, exit->y, exit->z);
@@ -2398,7 +2410,7 @@ bool GetVeknilashLandingEscapeGoal(PlayerbotAI* botAI, Position& goal)
             bot->GetExactDist2d(nilash) < TWIN_BYSTANDER_DISTANCE + 6.0f)
         {
             goal = Around(nilash, TWIN_BYSTANDER_DISTANCE + 10.0f, nilash->GetAngle(bot));
-            bot->UpdateAllowedPositionZ(goal.GetPositionX(), goal.GetPositionY(), goal.m_positionZ);
+            bot->UpdateAllowedPositionZ(goal.GetPositionX(), goal.GetPositionY(), goal.z);
             return true;
         }
     return false;
@@ -2441,7 +2453,7 @@ bool GetVeklorEscapeGoal(PlayerbotAI* botAI, Position& goal)
                                              : inward;
         }
         // Fan the escapes out: everyone leaving along one bearing ends in a stack that a single Blizzard can kill.
-        escape += 0.3f * (float(bot->GetGUID().GetCounter() % 7) - 3.0f);
+        escape += 0.3f * (float(bot->GetObjectGuid().GetCounter() % 7) - 3.0f);
         goal = Around(veklor, TWIN_BYSTANDER_DISTANCE + 2.0f, escape);
         return true;
     }
@@ -2460,10 +2472,10 @@ bool GetBlizzardEscapeGoal(PlayerbotAI* botAI, Position& goal)
         {
             // Blizzard ticks ~1.4k every 2 s in a 10-yard circle. Leave it in one move instead of 5-yard steps that
             // keep a clustered caster group inside for another tick.
-            float away = bot->GetExactDist2d(blizzard) > 0.5f ? blizzard.GetAngle(bot) : bot->GetOrientation();
+            float away = bot->GetExactDist2d(blizzard) > 0.5f ? blizzard.GetAngle(&bot->GetPosition()) : bot->GetOrientation();
             goal.Relocate(blizzard.GetPositionX() + BLIZZARD_ESCAPE_DISTANCE * std::cos(away),
                           blizzard.GetPositionY() + BLIZZARD_ESCAPE_DISTANCE * std::sin(away), bot->GetPositionZ());
-            bot->UpdateAllowedPositionZ(goal.GetPositionX(), goal.GetPositionY(), goal.m_positionZ);
+            bot->UpdateAllowedPositionZ(goal.GetPositionX(), goal.GetPositionY(), goal.z);
             return true;
         }
     return false;
@@ -2478,7 +2490,7 @@ bool GetSkeramPlatformGoal(PlayerbotAI* botAI, Position& goal)
         return false;
     Aq40InstanceState const& state = Aq40State(bot->GetInstanceId());
     Position const tankPlatform = goal;
-    uint32 side = state.skeramMemberPlatform.at(bot->GetGUID());
+    uint32 side = state.skeramMemberPlatform.at(bot->GetObjectGuid());
     bool healer = PlayerbotAI::IsHeal(bot);
     float radius = PlayerbotAI::IsTank(bot) ? 4.0f : 8.0f;
     // In-game healer positions cover the center and their raised platform without standing on the boss's blink
@@ -2514,7 +2526,7 @@ bool GetTwinTankGoal(PlayerbotAI* botAI, Position& goal)
         return false;
     Aq40InstanceState const& state = Aq40State(bot->GetInstanceId());
     std::array<Position, 2> const& sides = *state.twinSides;
-    uint32 side = bot->GetGUID() == state.twinTanks[0] ? 0 : 1;
+    uint32 side = bot->GetObjectGuid() == state.twinTanks[0] ? 0 : 1;
     // Hold a world-space anchor, not an offset from a boss that follows us. Chasing that moving offset lets
     // knockbacks and teleports ratchet both emperors across the room.
     float tankTolerance = 2.0f;
@@ -2528,12 +2540,12 @@ bool GetTwinTankGoal(PlayerbotAI* botAI, Position& goal)
                     home = 1 - side;
     float away = sides[1 - home].GetAngle(&sides[home]);
     goal = sides[home];
-    goal.m_positionX += TWIN_TANK_OFFSET * std::cos(away);
-    goal.m_positionY += TWIN_TANK_OFFSET * std::sin(away);
+    goal.x += TWIN_TANK_OFFSET * std::cos(away);
+    goal.y += TWIN_TANK_OFFSET * std::sin(away);
     for (Creature* incoming : GetUnits(bot))
     {
         bool waiter =
-            incoming->GetEntry() == Id(Aq40Npcs::NPC_VEKLOR) && state.twinLock && state.twinWaiter == bot->GetGUID();
+            incoming->GetEntry() == Id(Aq40Npcs::NPC_VEKLOR) && state.twinLock && state.twinWaiter == bot->GetObjectGuid();
         if (GetTankFor(bot, incoming) != bot && !waiter)
             continue;
         if (incoming->GetEntry() == Id(Aq40Npcs::NPC_VEKLOR))
@@ -2549,7 +2561,7 @@ bool GetTwinTankGoal(PlayerbotAI* botAI, Position& goal)
             // Reach Vek'nilash at his actual position. A fixed pickup radius can strand the tank outside attack
             // range; once acquired, the anchor above brings him home.
             goal = Around(incoming, TWIN_TANK_OFFSET, away);
-            bot->UpdateAllowedPositionZ(goal.GetPositionX(), goal.GetPositionY(), goal.m_positionZ);
+            bot->UpdateAllowedPositionZ(goal.GetPositionX(), goal.GetPositionY(), goal.z);
             break;
         }
     }
@@ -2564,7 +2576,7 @@ bool GetTwinWarlockGoal(PlayerbotAI* botAI, Position& goal)
     Aq40InstanceState const& state = Aq40State(bot->GetInstanceId());
     if (!state.twinSides)
         return false;
-    uint32 mySide = state.twinLocks[0] == bot->GetGUID() ? 0 : 1;
+    uint32 mySide = state.twinLocks[0] == bot->GetObjectGuid() ? 0 : 1;
     Position spot = TwinLockSpot(state, mySide);
     for (Creature* veklor : GetUnits(bot, Id(Aq40Npcs::NPC_VEKLOR)))
         if (GetTankFor(bot, veklor) == bot)
@@ -2576,12 +2588,12 @@ bool GetTwinWarlockGoal(PlayerbotAI* botAI, Position& goal)
                 bot->IsWithinLOSInMap(veklor))
                 return false;
             goal = Around(veklor, TWIN_LOCK_DISTANCE, veklor->GetAngle(&spot));
-            bot->UpdateAllowedPositionZ(goal.GetPositionX(), goal.GetPositionY(), goal.m_positionZ);
+            bot->UpdateAllowedPositionZ(goal.GetPositionX(), goal.GetPositionY(), goal.z);
             return true;
         }
     // Not our phase: wait at our spot beside our side's healers, clear of both landing spots.
     goal = spot;
-    bot->UpdateAllowedPositionZ(goal.GetPositionX(), goal.GetPositionY(), goal.m_positionZ);
+    bot->UpdateAllowedPositionZ(goal.GetPositionX(), goal.GetPositionY(), goal.z);
     return bot->GetExactDist2d(goal) > 4.0f;
 }
 
@@ -2599,7 +2611,7 @@ bool GetTwinMeleeSwapGoal(PlayerbotAI* botAI, Position& goal)
     // Vek'lor lands where Vek'nilash stood and Arcane Bursts everyone in melee range.
     goal.Relocate((sides[0].GetPositionX() + sides[1].GetPositionX()) / 2.0f,
                   (sides[0].GetPositionY() + sides[1].GetPositionY()) / 2.0f, sides[0].GetPositionZ());
-    bot->UpdateAllowedPositionZ(goal.GetPositionX(), goal.GetPositionY(), goal.m_positionZ);
+    bot->UpdateAllowedPositionZ(goal.GetPositionX(), goal.GetPositionY(), goal.z);
     return bot->GetExactDist2d(goal) > 6.0f;
 }
 
@@ -2637,7 +2649,7 @@ bool GetTwinDpsGoal(PlayerbotAI* botAI, Position& goal)
         float const behind = emperor->GetOrientation() + static_cast<float>(M_PI);
         float const bearing = std::cos(AngleDelta(inward, behind)) > 0.0f ? inward : behind;
         goal = Around(emperor, (minDistance + maxDistance) / 2.0f, bearing);
-        bot->UpdateAllowedPositionZ(goal.GetPositionX(), goal.GetPositionY(), goal.m_positionZ);
+        bot->UpdateAllowedPositionZ(goal.GetPositionX(), goal.GetPositionY(), goal.z);
         return true;
     }
     float distance = melee ? pickupDistance : rangedDistance;
@@ -2649,7 +2661,7 @@ bool GetTwinDpsGoal(PlayerbotAI* botAI, Position& goal)
             if (!PlayerbotAI::IsTank(member) && !PlayerbotAI::IsHeal(member) && !PlayerbotAI::IsMelee(member) &&
                 (member->getClass() == CLASS_HUNTER) == physical)
             {
-                if (member->GetGUID() < bot->GetGUID())
+                if (member->GetGUID() < bot->GetObjectGuid())
                     ++slot;
                 ++count;
             }
@@ -2659,7 +2671,7 @@ bool GetTwinDpsGoal(PlayerbotAI* botAI, Position& goal)
             distance += 5.0f;
     }
     goal = Around(emperor, distance, inward);
-    bot->UpdateAllowedPositionZ(goal.GetPositionX(), goal.GetPositionY(), goal.m_positionZ);
+    bot->UpdateAllowedPositionZ(goal.GetPositionX(), goal.GetPositionY(), goal.z);
     return bot->GetExactDist2d(goal) > (melee ? 3.0f : 5.0f) ||
            std::abs(bot->GetPositionZ() - goal.GetPositionZ()) > 3.0f;
 }
@@ -2676,7 +2688,7 @@ bool GetTwinHealerGoal(PlayerbotAI* botAI, Position& goal)
     std::array<Position, 2> const& sides = *state.twinSides;
     // Only healers consume healing slots. Counting the whole raid pushes the later healers beyond healing range,
     // especially after their tank is knocked back.
-    auto sideIt = state.twinMemberSide.find(bot->GetGUID());
+    auto sideIt = state.twinMemberSide.find(bot->GetObjectGuid());
     uint32 side = sideIt != state.twinMemberSide.end() ? sideIt->second : 0;
     Player* tank = GetMember(bot, state.twinTanks[side]);
     // Vek'lor's Shadow Bolts land on his warlock, not on the waiting warrior. The healers of the side Vek'lor is on
@@ -2706,7 +2718,7 @@ bool GetTwinHealerGoal(PlayerbotAI* botAI, Position& goal)
         if (PlayerbotAI::IsHeal(member) && !PlayerbotAI::IsTank(member) && memberSide != state.twinMemberSide.end() &&
             memberSide->second == side)
         {
-            if (member->GetGUID() < bot->GetGUID())
+            if (member->GetGUID() < bot->GetObjectGuid())
                 ++slot;
             ++count;
         }
@@ -2729,7 +2741,7 @@ bool GetTwinHealerGoal(PlayerbotAI* botAI, Position& goal)
         {
             goal.Relocate(anchor.GetPositionX() + radius * std::cos(angle + turn),
                           anchor.GetPositionY() + radius * std::sin(angle + turn), anchor.GetPositionZ());
-            bot->UpdateAllowedPositionZ(goal.GetPositionX(), goal.GetPositionY(), goal.m_positionZ);
+            bot->UpdateAllowedPositionZ(goal.GetPositionX(), goal.GetPositionY(), goal.z);
             if (turn == 0.0f && radius == 24.0f)
                 fallback = goal;
             if ((!tank || tank->IsWithinLOS(goal.GetPositionX(), goal.GetPositionY(), goal.GetPositionZ())) &&
@@ -2841,7 +2853,7 @@ bool GetHuhuranSpreadGoal(PlayerbotAI* botAI, Position& goal)
         for (float turn : {0.0f, 0.2f, -0.2f, 0.4f, -0.4f})
         {
             goal = Around(boss, radius - pull, angle + turn);
-            bot->UpdateAllowedPositionZ(goal.GetPositionX(), goal.GetPositionY(), goal.m_positionZ);
+            bot->UpdateAllowedPositionZ(goal.GetPositionX(), goal.GetPositionY(), goal.z);
             if (std::abs(goal.GetPositionZ() - boss->GetPositionZ()) < HUHURAN_SPREAD_MAX_RISE &&
                 boss->IsWithinLOS(goal.GetPositionX(), goal.GetPositionY(), goal.GetPositionZ()))
             {
@@ -2903,25 +2915,25 @@ bool GetBossRangeGoal(PlayerbotAI* botAI, Position& goal)
 bool GetTwinPrepullSpot(PlayerbotAI* botAI, Position& spot)
 {
     Player* bot = botAI->GetBot();
-    InstanceScript* instance = bot->GetInstanceScript();
+    InstanceData* instance = bot->GetInstanceData();
     Group* group = bot->GetGroup();
     if (bot->GetMapId() != AQ40_MAP_ID || !instance || !group || bot->IsInCombat() || !bot->IsAlive() ||
         bot->getClass() != CLASS_WARLOCK || PlayerbotAI::IsTank(bot))
         return false;
-    EncounterState state = instance->GetBossState(Id(Aq40Encounter::Twins));
+    uint32 state = instance->GetData(Id(Aq40Encounter::Twins));
     if (state == IN_PROGRESS || state == DONE)
         return false;
     // Only inside the Twin Emperors room (and its entrance), never elsewhere in the temple.
     if (bot->GetExactDist2d(TWIN_ROOM_CENTER) > TWIN_ROOM_RADIUS || bot->GetPositionZ() < TWIN_ROOM_MIN_Z ||
         bot->GetPositionZ() > TWIN_ROOM_MAX_Z)
         return false;
-    if (group->GetTargetIcon(TWIN_LOCK_ICON) == bot->GetGUID())
+    if (group->GetTargetIcon(TWIN_LOCK_ICON) == bot->GetObjectGuid())
         spot = TWIN_MOON_PREPULL_SPOT;
-    else if (group->GetTargetIcon(TWIN_SECOND_LOCK_ICON) == bot->GetGUID())
+    else if (group->GetTargetIcon(TWIN_SECOND_LOCK_ICON) == bot->GetObjectGuid())
         spot = TWIN_LOCK_SPOTS[0];  // south warlock's waiting spot
     else
         return false;
-    bot->UpdateAllowedPositionZ(spot.GetPositionX(), spot.GetPositionY(), spot.m_positionZ);
+    bot->UpdateAllowedPositionZ(spot.GetPositionX(), spot.GetPositionY(), spot.z);
     return true;
 }
 
@@ -2932,11 +2944,11 @@ namespace
 // when it sees him. Only with the Twin Emperors dead (the Eye evades until then) and near the room.
 bool CanPrepareCthunPull(Player* bot)
 {
-    InstanceScript* instance = bot->GetInstanceScript();
+    InstanceData* instance = bot->GetInstanceData();
     if (bot->GetMapId() != AQ40_MAP_ID || !instance || !bot->GetGroup() || bot->IsInCombat() || !bot->IsAlive())
         return false;
-    EncounterState state = instance->GetBossState(Id(Aq40Encounter::Cthun));
-    return instance->GetBossState(Id(Aq40Encounter::Twins)) == DONE && state != IN_PROGRESS && state != DONE;
+    uint32 state = instance->GetData(Id(Aq40Encounter::Cthun));
+    return instance->GetData(Id(Aq40Encounter::Twins)) == DONE && state != IN_PROGRESS && state != DONE;
 }
 
 bool NearCthunRoom(Player* player)
@@ -2951,7 +2963,7 @@ bool GetCthunPullerPrepullSpot(PlayerbotAI* botAI, Position& spot)
 {
     Player* bot = botAI->GetBot();
     if (!CanPrepareCthunPull(bot) || !NearCthunRoom(bot) ||
-        bot->GetGroup()->GetTargetIcon(CTHUN_PULLER_ICON) != bot->GetGUID() || !PlayerbotAI::IsTank(bot))
+        bot->GetGroup()->GetTargetIcon(CTHUN_PULLER_ICON) != bot->GetObjectGuid() || !PlayerbotAI::IsTank(bot))
         return false;
     spot = CTHUN_PULL_SPOT;
     return true;
@@ -2966,7 +2978,7 @@ bool GetCthunTrailSpot(PlayerbotAI* botAI, Position& spot)
         return false;
     Group* group = bot->GetGroup();
     ObjectGuid pullerGuid = group->GetTargetIcon(CTHUN_PULLER_ICON);
-    if (pullerGuid == bot->GetGUID())
+    if (pullerGuid == bot->GetObjectGuid())
         return false;
     // Only while he is walking in, so an idle Moon tank never holds the raid in place.
     Player* puller = ObjectAccessor::GetPlayer(*bot, pullerGuid);

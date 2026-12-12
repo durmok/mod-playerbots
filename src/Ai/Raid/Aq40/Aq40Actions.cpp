@@ -262,12 +262,17 @@ bool ViscidusDropCleansingTotemAction::Execute(Event /*event*/)
 {
     uint32 const cleansing = Id(Aq40Spells::SPELL_CLEANSING_TOTEM);
     bool changed = false;
-    ActionButton const* water = bot->GetActionButton(TOTEM_BAR_SLOT_WATER);
+    /*
+    MasterPlayer* mp = bot->GetSession()->GetMasterPlayer();
+    if (!mp)
+        return false;
+    ActionButton const* water = mp->GetActionButton(TOTEM_BAR_SLOT_WATER);
     if (!water || water->GetType() != ACTION_BUTTON_SPELL || water->GetAction() != cleansing)
     {
-        bot->addActionButton(TOTEM_BAR_SLOT_WATER, cleansing, ACTION_BUTTON_SPELL);
+        mp->addActionButton(TOTEM_BAR_SLOT_WATER, cleansing, ACTION_BUTTON_SPELL);
         changed = true;
     }
+    */
     if (!HasViscidusWaterTotem(bot) && botAI->CanCastSpell(cleansing, bot) && botAI->CastSpell(cleansing, bot))
         return true;
     return changed;
@@ -565,7 +570,7 @@ bool TwinEmperorsLeadEmperorToPlatformAction::Execute(Event /*event*/)
         return true;
     }
     Position spot = TwinUnstuckSpot(bot, emperor);
-    bot->UpdateAllowedPositionZ(spot.GetPositionX(), spot.GetPositionY(), spot.m_positionZ);
+    bot->UpdateAllowedPositionZ(spot.GetPositionX(), spot.GetPositionY(), spot.z);
     bot->GetMotionMaster()->MovePoint(0, spot.GetPositionX(), spot.GetPositionY(), spot.GetPositionZ());
     return true;
 }
@@ -796,8 +801,10 @@ bool CthunSendSpitOutTriggerAction::Execute(Event /*event*/)
 {
     // Send area trigger 4036 for the bot, as the stomach exit already does.
     BotCache(botAI).spitAttemptTime = getMSTime();
-    WorldPacket packet(CMSG_AREATRIGGER);
-    packet << uint32(CTHUN_SPIT_OUT_TRIGGER);
+    // WorldPacket packet(CMSG_AREATRIGGER);
+    // packet << uint32(CTHUN_SPIT_OUT_TRIGGER);
+    WorldPackets::Misc::AreaTrigger packet;
+    packet.triggerId = CTHUN_SPIT_OUT_TRIGGER;
     bot->GetSession()->HandleAreaTriggerOpcode(packet);
     return true;
 }
@@ -874,8 +881,10 @@ bool CthunExitStomachAction::Execute(Event /*event*/)
             std::abs(bot->GetPositionZ() - exit.GetPositionZ()) < 4.0f)
         {
             cache.exitAttemptTime = now;
-            WorldPacket packet(CMSG_AREATRIGGER);
-            packet << uint32(CTHUN_STOMACH_EXIT_TRIGGER);
+            // WorldPacket packet(CMSG_AREATRIGGER);
+            // packet << uint32(CTHUN_STOMACH_EXIT_TRIGGER);
+            WorldPackets::Misc::AreaTrigger packet;
+            packet.triggerId = CTHUN_STOMACH_EXIT_TRIGGER;
             bot->GetSession()->HandleAreaTriggerOpcode(packet);
         }
         return false;
@@ -887,7 +896,7 @@ bool CthunExitStomachAction::Execute(Event /*event*/)
         // step validates from mid-air. Go straight to the exit.
         bot->CastStop();
         bot->GetMotionMaster()->MovePoint(0, exit.GetPositionX(), exit.GetPositionY(), exit.GetPositionZ(),
-                                          FORCED_MOVEMENT_NONE, 0.0f, 0.0f, false, false);
+                                          MOVE_EXCLUDE_STEEP_SLOPES | MOVE_PATHFINDING);
         return true;
     }
     StopAttacking(bot);

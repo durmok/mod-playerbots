@@ -9,10 +9,10 @@
 #include "ChatHelper.h"
 #include "Creature.h"
 #include "GameObject.h"
-#include "GatherNodeMgr.h"
+// #include "GatherNodeMgr.h"
 #include "GossipDef.h"
-#include "GridTerrainData.h"
-#include "IVMapMgr.h"
+// #include "GridTerrainData.h"
+// #include "IVMapMgr.h"
 #include "NewRpgHelpers.h"
 #include "NewRpgInfo.h"
 #include "QuestLevelRules.h"
@@ -22,22 +22,23 @@
 #include "ObjectDefines.h"
 #include "ObjectGuid.h"
 #include "ObjectMgr.h"
-#include "OutdoorPvPMgr.h"
-#include "PathGenerator.h"
+// #include "OutdoorPvPMgr.h"
+#include "PathFinder.h"
 #include "Player.h"
 #include "PlayerbotAI.h"
 #include "PlayerbotAIConfig.h"
 #include "PlayerbotTextMgr.h"
 #include "Playerbots.h"
-#include "Position.h"
+// #include "Position.h"
 #include "QuestDef.h"
-#include "QuestPackets.h"
+// #include "QuestPackets.h"
 #include "Random.h"
 #include "RandomPlayerbotMgr.h"
 #include "SharedDefines.h"
 #include "StatsWeightCalculator.h"
 #include "Timer.h"
 #include "TravelMgr.h"
+#include "World.h"
 #include "G3D/Vector2.h"
 
 bool NewRpgBaseAction::MoveFarTo(WorldPosition dest)
@@ -126,14 +127,14 @@ bool NewRpgBaseAction::MoveFarTo(WorldPosition dest)
         // its RPG objective instead of oscillating indefinitely.
         botAI->rpgInfo.stuckTs = getMSTime();
         botAI->rpgInfo.stuckAttempts = 0;
-        AreaTableEntry const* entry = sAreaTableStore.LookupEntry(bot->GetZoneId());
+        AreaTableEntry const* entry = sAreaTableStore.LookupEntry<AreaEntry>(bot->GetZoneId());
         std::string zone_name = PlayerbotAI::GetLocalizedAreaName(entry);
         LOG_DEBUG(
             "playerbots",
             "[New RPG] Teleport {} from ({},{},{},{}) to ({},{},{},{}) as it stuck when moving far - Zone: {} ({})",
             bot->GetName(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), bot->GetMapId(),
             dest.GetPositionX(), dest.GetPositionY(), dest.GetPositionZ(), dest.GetMapId(), bot->GetZoneId(),
-            zone_name);
+            zone_name.c_str());
         bot->RemoveAurasWithInterruptFlags(AURA_INTERRUPT_FLAG_TELEPORTED | AURA_INTERRUPT_FLAG_CHANGE_MAP);
         return bot->TeleportTo(dest);
     }
@@ -145,7 +146,7 @@ bool NewRpgBaseAction::MoveFarTo(WorldPosition dest)
                       false, true);
     }
 
-    const uint32 typeOk = PATHFIND_NORMAL | PATHFIND_INCOMPLETE | PATHFIND_FARFROMPOLY;
+    const uint32 typeOk = PATHFIND_NORMAL | PATHFIND_INCOMPLETE/* | PATHFIND_FARFROMPOLY*/;
 
     // Primary strategy: ask mmap for a route to the TRUE destination.
     // If mmap can reach it directly (PATHFIND_NORMAL) or partially
@@ -164,7 +165,7 @@ bool NewRpgBaseAction::MoveFarTo(WorldPosition dest)
         bool canReach = !(type & (~typeOk));
         if (canReach)
         {
-            G3D::Vector3 const& endPos = path.GetActualEndPosition();
+            G3D::Vector3 const& endPos = path.getActualEndPosition();
             // Only commit if the mmap endpoint actually makes progress
             // toward the destination. For pathological INCOMPLETE
             // results (e.g. disconnected polys that still report
@@ -187,7 +188,7 @@ bool NewRpgBaseAction::MoveFarTo(WorldPosition dest)
     const float x = bot->GetPositionX();
     const float y = bot->GetPositionY();
     const float z = bot->GetPositionZ();
-    const float baseAngle = bot->GetAngle(&dest);
+    const float baseAngle = bot->GetPosition().GetAngle(&dest);
     float rx, ry, rz;
     bool found = false;
     for (int attempt = 0; attempt < 2; ++attempt)
@@ -206,7 +207,7 @@ bool NewRpgBaseAction::MoveFarTo(WorldPosition dest)
         if (canReach && fabs(delta) <= minDelta)
         {
             found = true;
-            G3D::Vector3 const& endPos = path.GetActualEndPosition();
+            G3D::Vector3 const& endPos = path.getActualEndPosition();
             rx = endPos.x;
             ry = endPos.y;
             rz = endPos.z;
@@ -280,7 +281,7 @@ bool NewRpgBaseAction::MoveRandomNear(float moveStep, MovementPriority priority,
         PathGenerator path(bot);
         path.CalculatePath(dx, dy, dz);
         PathType type = path.GetPathType();
-        uint32 typeOk = PATHFIND_NORMAL | PATHFIND_INCOMPLETE | PATHFIND_FARFROMPOLY;
+        uint32 typeOk = PATHFIND_NORMAL | PATHFIND_INCOMPLETE/* | PATHFIND_FARFROMPOLY*/;
         bool canReach = !(type & (~typeOk));
 
         if (!canReach)
@@ -289,7 +290,7 @@ bool NewRpgBaseAction::MoveRandomNear(float moveStep, MovementPriority priority,
         if (!map->CanReachPositionAndGetValidCoords(bot, dx, dy, dz))
             continue;
 
-        if (map->IsInWater(bot->GetPhaseMask(), dx, dy, dz, bot->GetCollisionHeight()))
+        if (map->GetTerrain()->IsInWater(dx, dy, dz))
             continue;
 
         bool moved = MoveTo(bot->GetMapId(), dx, dy, dz, false, false, false, true, priority);
@@ -329,14 +330,14 @@ bool NewRpgBaseAction::InteractWithNpcOrGameObjectForQuest(ObjectGuid guid)
     if (menu.Empty())
         return true;
 
-    for (uint8 idx = 0; idx < menu.GetMenuItemCount(); idx++)
+    for (uint8 idx = 0; idx < menu.MenuItemCount(); idx++)
     {
         QuestMenuItem const& item = menu.GetItem(idx);
-        Quest const* quest = sObjectMgr->GetQuestTemplate(item.QuestId);
+        Quest const* quest = sObjectMgr.GetQuestTemplate(item.m_qId);
         if (!quest)
             continue;
 
-        QuestStatus const& status = bot->GetQuestStatus(item.QuestId);
+        QuestStatus const& status = bot->GetQuestStatus(item.m_qId);
         if (status == QUEST_STATUS_NONE && bot->CanTakeQuest(quest, false) && bot->CanAddQuest(quest, false) &&
             NewRpgHelpers::IsQuestWorthDoing(bot, quest) && NewRpgHelpers::IsQuestCapableDoing(bot, quest))
         {
@@ -374,13 +375,14 @@ bool NewRpgBaseAction::IsWithinInteractionDist(Object* questGiver)
     {
         case TYPEID_UNIT:
         {
-            ObjectGuid guid = questGiver->GetGUID();
+            ObjectGuid guid = questGiver->GetObjectGuid();
             // unit checks
             if (!guid)
                 return false;
 
             // exist (we need look pets also for some interaction (quest/etc)
-            Creature* creature = ObjectAccessor::GetCreatureOrPetOrVehicle(*bot, guid);
+            // Creature* creature = ObjectAccessor::GetCreatureOrPetOrVehicle(*bot, guid);
+            Creature* creature = ObjectAccessor::GetCreature(*bot, guid);
             if (!creature)
                 return false;
 
@@ -391,10 +393,10 @@ bool NewRpgBaseAction::IsWithinInteractionDist(Object* questGiver)
         }
         case TYPEID_GAMEOBJECT:
         {
-            ObjectGuid guid = questGiver->GetGUID();
+            ObjectGuid guid = questGiver->GetObjectGuid();
             if (GameObject* go = bot->GetMap()->GetGameObject(guid))
             {
-                if (go->IsWithinDistInMap(bot))
+                if (go->IsPlayerWithinDistInMap(bot))
                 {
                     return true;
                 }
@@ -413,10 +415,15 @@ bool NewRpgBaseAction::IsWithinInteractionDist(Object* questGiver)
 
 bool NewRpgBaseAction::AcceptQuest(Quest const* quest, ObjectGuid guid)
 {
+    /*
     WorldPacket p(CMSG_QUESTGIVER_ACCEPT_QUEST);
     uint32 unk1 = 0;
     p << guid << quest->GetQuestId() << unk1;
     p.rpos(0);
+    */
+    WorldPackets::Quest::QuestgiverAcceptQuest p;
+    p.guid = guid;
+    p.quest = quest->GetQuestId();
     bot->GetSession()->HandleQuestgiverAcceptQuestOpcode(p);
 
     return true;
@@ -438,17 +445,22 @@ bool NewRpgBaseAction::TurnInQuest(Quest const* quest, ObjectGuid guid)
 
     bot->PlayDistanceSound(621);
 
-    WorldPacket p(CMSG_QUESTGIVER_CHOOSE_REWARD);
-    p << guid << quest->GetQuestId();
+    // WorldPacket p(CMSG_QUESTGIVER_CHOOSE_REWARD);
+    // p << guid << quest->GetQuestId();
+    WorldPackets::Quest::QuestgiverChooseReward p;
+    p.guid = guid;
+    p.quest = quest->GetQuestId();
     if (quest->GetRewChoiceItemsCount() <= 1)
     {
-        p << 0;
+        // p << 0;
+        p.reward = 0;
         bot->GetSession()->HandleQuestgiverChooseRewardOpcode(p);
     }
     else
     {
         uint32 bestId = BestRewardIndex(quest);
-        p << bestId;
+        // p << bestId;
+        p.reward = bestId;
         bot->GetSession()->HandleQuestgiverChooseRewardOpcode(p);
     }
 
@@ -465,7 +477,7 @@ uint32 NewRpgBaseAction::BestRewardIndex(Quest const* quest)
     {
         for (uint8 i = 0; i < quest->GetRewChoiceItemsCount(); ++i)
         {
-            ItemUsage usage = AI_VALUE2(ItemUsage, "item usage", quest->RewardChoiceItemId[i]);
+            ItemUsage usage = AI_VALUE2(ItemUsage, "item usage", quest->RewChoiceItemId[i]);
             if (usage == ITEM_USAGE_EQUIP || usage == ITEM_USAGE_REPLACE)
                 bestUsage = ITEM_USAGE_EQUIP;
             else if (usage == ITEM_USAGE_BAD_EQUIP && bestUsage != ITEM_USAGE_EQUIP)
@@ -478,11 +490,11 @@ uint32 NewRpgBaseAction::BestRewardIndex(Quest const* quest)
         float bestScore = 0;
         for (uint8 i = 0; i < quest->GetRewChoiceItemsCount(); ++i)
         {
-            ItemUsage usage = AI_VALUE2(ItemUsage, "item usage", quest->RewardChoiceItemId[i]);
+            ItemUsage usage = AI_VALUE2(ItemUsage, "item usage", quest->RewChoiceItemId[i]);
             if (usage == bestUsage || usage == ITEM_USAGE_REPLACE)
             {
-                uint32 const itemId = quest->RewardChoiceItemId[i];
-                ItemTemplate const* rewardProto = sObjectMgr->GetItemTemplate(itemId);
+                uint32 const itemId = quest->RewChoiceItemId[i];
+                ItemTemplate const* rewardProto = sObjectMgr.GetItemTemplate(itemId);
                 uint8 rewardSlot = NULL_SLOT;
                 if (rewardProto)
                     rewardSlot = botAI->FindEquipSlot(rewardProto, NULL_SLOT, true);
@@ -521,7 +533,7 @@ bool NewRpgBaseAction::OrganizeQuestLog()
         if (!questId)
             continue;
 
-        Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
+        Quest const* quest = sObjectMgr.GetQuestTemplate(questId);
         bool const worthDoing = NewRpgHelpers::IsQuestWorthDoing(bot, quest);
         bool const capableDoing = NewRpgHelpers::IsQuestCapableDoing(bot, quest);
         bool const failed = bot->GetQuestStatus(questId) == QUEST_STATUS_FAILED;
@@ -531,11 +543,9 @@ bool NewRpgBaseAction::OrganizeQuestLog()
                                            : !capableDoing ? QuestDropReason::NotCapable
                                                            : QuestDropReason::Failed;
             LOG_DEBUG("playerbots", "[New RPG] {} drop quest {}", bot->GetName(), questId);
-            WorldPacket packet(CMSG_QUESTLOG_REMOVE_QUEST);
-            packet << (uint8)i;
-            WorldPackets::Quest::QuestLogRemoveQuest removeQuest(std::move(packet));
-            removeQuest.Read();
-            bot->GetSession()->HandleQuestLogRemoveQuest(removeQuest);
+            WorldPackets::Quest::QuestLogRemoveQuest p;
+            p.slot = (uint8)i;
+            bot->GetSession()->HandleQuestLogRemoveQuest(p);
             if (botAI->GetMaster())
                 botAI->TellMasterNoFacing(PlayerbotTextMgr::instance().GetBotTextOrDefault(
                     "new_rpg_quest_dropped",
@@ -557,7 +567,7 @@ bool NewRpgBaseAction::OrganizeQuestLog()
         if (!questId)
             continue;
 
-        Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
+        Quest const* quest = sObjectMgr.GetQuestTemplate(questId);
         const int64_t botZoneId = this->bot->GetZoneId();
 
         int32 const zoneOrSort = quest->GetZoneOrSort();
@@ -566,11 +576,9 @@ bool NewRpgBaseAction::OrganizeQuestLog()
             QuestDropReason const reason = zoneOrSort < 0 ? QuestDropReason::ClassOrHoliday
                                                           : QuestDropReason::OtherZone;
             LOG_DEBUG("playerbots", "[New RPG] {} drop quest {}", bot->GetName(), questId);
-            WorldPacket packet(CMSG_QUESTLOG_REMOVE_QUEST);
-            packet << (uint8)i;
-            WorldPackets::Quest::QuestLogRemoveQuest removeQuest(std::move(packet));
-            removeQuest.Read();
-            bot->GetSession()->HandleQuestLogRemoveQuest(removeQuest);
+            WorldPackets::Quest::QuestLogRemoveQuest p;
+            p.slot = (uint8)i;
+            bot->GetSession()->HandleQuestLogRemoveQuest(p);
             if (botAI->GetMaster())
                 botAI->TellMasterNoFacing(PlayerbotTextMgr::instance().GetBotTextOrDefault(
                     "new_rpg_quest_dropped",
@@ -591,13 +599,11 @@ bool NewRpgBaseAction::OrganizeQuestLog()
         if (!questId)
             continue;
 
-        Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
+        Quest const* quest = sObjectMgr.GetQuestTemplate(questId);
         LOG_DEBUG("playerbots", "[New RPG] {} drop quest {}", bot->GetName(), questId);
-        WorldPacket packet(CMSG_QUESTLOG_REMOVE_QUEST);
-        packet << (uint8)i;
-        WorldPackets::Quest::QuestLogRemoveQuest removeQuest(std::move(packet));
-        removeQuest.Read();
-        bot->GetSession()->HandleQuestLogRemoveQuest(removeQuest);
+        WorldPackets::Quest::QuestLogRemoveQuest p;
+        p.slot = (uint8)i;
+        bot->GetSession()->HandleQuestLogRemoveQuest(p);
         if (botAI->GetMaster())
             botAI->TellMasterNoFacing(PlayerbotTextMgr::instance().GetBotTextOrDefault(
                 "new_rpg_quest_dropped",
@@ -665,11 +671,12 @@ static std::vector<float> GenerateRandomWeights(int n)
 
 bool NewRpgBaseAction::GetQuestPOIPosAndObjectiveIdx(uint32 questId, std::vector<POIInfo>& poiInfo, bool toComplete)
 {
-    Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
+    /*
+    Quest const* quest = sObjectMgr.GetQuestTemplate(questId);
     if (!quest)
         return false;
 
-    QuestPOIVector const* poiVector = sObjectMgr->GetQuestPOIVector(questId);
+    QuestPOIVector const* poiVector = sObjectMgr.GetQuestPOIVector(questId);
     if (!poiVector)
     {
         return false;
@@ -705,7 +712,7 @@ bool NewRpgBaseAction::GetQuestPOIPosAndObjectiveIdx(uint32 questId, std::vector
 
             float dz = std::max(bot->GetMap()->GetHeight(dx, dy, MAX_HEIGHT), bot->GetMap()->GetWaterLevel(dx, dy));
 
-            if (dz == INVALID_HEIGHT || dz == VMAP_INVALID_HEIGHT_VALUE)
+            if (dz == INVALID_HEIGHT || dz == INVALID_HEIGHT_VALUE)
                 continue;
 
             if (bot->GetZoneId() != bot->GetMap()->GetZoneId(bot->GetPhaseMask(), dx, dy, dz))
@@ -727,20 +734,20 @@ bool NewRpgBaseAction::GetQuestPOIPosAndObjectiveIdx(uint32 questId, std::vector
     std::vector<int32> incompleteObjectiveIdx;
     for (int i = 0; i < QUEST_OBJECTIVES_COUNT; i++)
     {
-        int32 npcOrGo = quest->RequiredNpcOrGo[i];
+        int32 npcOrGo = quest->ReqCreatureOrGOId[i];
         if (!npcOrGo)
             continue;
 
-        if (q_status.CreatureOrGOCount[i] < quest->RequiredNpcOrGoCount[i])
+        if (q_status.m_creatureOrGOcount[i] < quest->ReqCreatureOrGOCount[i])
             incompleteObjectiveIdx.push_back(i);
     }
     for (int i = 0; i < QUEST_ITEM_OBJECTIVES_COUNT; i++)
     {
-        uint32 itemId = quest->RequiredItemId[i];
+        uint32 itemId = quest->ReqItemId[i];
         if (!itemId)
             continue;
 
-        if (q_status.ItemCount[i] < quest->RequiredItemCount[i])
+        if (q_status.m_itemcount[i] < quest->ReqItemCount[i])
             incompleteObjectiveIdx.push_back(QUEST_OBJECTIVES_COUNT + i);
     }
 
@@ -777,7 +784,7 @@ bool NewRpgBaseAction::GetQuestPOIPosAndObjectiveIdx(uint32 questId, std::vector
 
         float dz = std::max(bot->GetMap()->GetHeight(dx, dy, MAX_HEIGHT), bot->GetMap()->GetWaterLevel(dx, dy));
 
-        if (dz == INVALID_HEIGHT || dz == VMAP_INVALID_HEIGHT_VALUE)
+        if (dz == INVALID_HEIGHT || dz == INVALID_HEIGHT_VALUE)
             continue;
 
         if (bot->GetZoneId() != bot->GetMap()->GetZoneId(bot->GetPhaseMask(), dx, dy, dz))
@@ -793,6 +800,8 @@ bool NewRpgBaseAction::GetQuestPOIPosAndObjectiveIdx(uint32 questId, std::vector
     }
 
     return true;
+    */
+    return false;
 }
 
 WorldPosition NewRpgBaseAction::SelectRandomGrindPos(Player* bot)
@@ -808,9 +817,9 @@ WorldPosition NewRpgBaseAction::SelectRandomGrindPos(Player* bot)
     std::vector<WorldLocation> lo_prepared_locs, hi_prepared_locs;
 
     bool inCity = false;
-    if (AreaTableEntry const* zone = sAreaTableStore.LookupEntry(bot->GetZoneId()))
+    if (AreaTableEntry const* zone = sAreaTableStore.LookupEntry<AreaEntry>(bot->GetZoneId()))
     {
-        if (zone->flags & AREA_FLAG_CAPITAL)
+        if (zone->Flags & AREA_FLAG_CAPITAL)
             inCity = true;
     }
 
@@ -822,7 +831,7 @@ WorldPosition NewRpgBaseAction::SelectRandomGrindPos(Player* bot)
         if (bot->GetExactDist(loc) > 2500.0f)
             continue;
 
-        if (!inCity && bot->GetMap()->GetZoneId(bot->GetPhaseMask(), loc.GetPositionX(), loc.GetPositionY(),
+        if (!inCity && bot->GetMap()->GetTerrain()->GetZoneId(loc.GetPositionX(), loc.GetPositionY(),
                                                 loc.GetPositionZ()) != bot->GetZoneId())
             continue;
 
@@ -859,9 +868,9 @@ WorldPosition NewRpgBaseAction::SelectRandomCampPos(Player* bot)
 
     bool inCity = false;
 
-    if (AreaTableEntry const* zone = sAreaTableStore.LookupEntry(bot->GetZoneId()))
+    if (AreaTableEntry const* zone = sAreaTableStore.LookupEntry<AreaEntry>(bot->GetZoneId()))
     {
-        if (zone->flags & AREA_FLAG_CAPITAL)
+        if (zone->Flags & AREA_FLAG_CAPITAL)
             inCity = true;
     }
 
@@ -878,7 +887,7 @@ WorldPosition NewRpgBaseAction::SelectRandomCampPos(Player* bot)
         if (bot->GetExactDist(loc) < 50.0f)
             continue;
 
-        if (!inCity && bot->GetMap()->GetZoneId(bot->GetPhaseMask(), loc.GetPositionX(), loc.GetPositionY(),
+        if (!inCity && bot->GetMap()->GetTerrain()->GetZoneId(loc.GetPositionX(), loc.GetPositionY(),
                                                 loc.GetPositionZ()) != bot->GetZoneId())
             continue;
 
@@ -999,7 +1008,7 @@ bool NewRpgBaseAction::RandomChangeStatus(std::vector<NewRpgStatus> candidateSta
             if (availableQuests.size())
             {
                 uint32 questId = availableQuests[urand(0, availableQuests.size() - 1)];
-                Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
+                Quest const* quest = sObjectMgr.GetQuestTemplate(questId);
                 if (quest)
                 {
                     botAI->rpgInfo.ChangeToDoQuest(questId, quest);
@@ -1095,6 +1104,7 @@ bool NewRpgBaseAction::CheckRpgStatusAvailable(NewRpgStatus status)
             }
             return false;
         }
+        /*
         case RPG_DO_GATHER:
         {
             if (!botAI->HasSkill(SKILL_HERBALISM) && !botAI->HasSkill(SKILL_MINING))
@@ -1107,6 +1117,7 @@ bool NewRpgBaseAction::CheckRpgStatusAvailable(NewRpgStatus status)
 
             return sGatherNodeMgr.HasUsableNodes(bot);
         }
+        */
         case RPG_TRAVEL_FLIGHT:
         {
             uint32 flightMasterEntry = 0;
@@ -1114,6 +1125,7 @@ bool NewRpgBaseAction::CheckRpgStatusAvailable(NewRpgStatus status)
             std::vector<uint32> path;
             return SelectRandomFlightTaxiNode(flightMasterEntry, flightMasterPos, path);
         }
+        /*
         case RPG_OUTDOOR_PVP:
         {
             if (!bot->IsPvP())
@@ -1125,6 +1137,7 @@ bool NewRpgBaseAction::CheckRpgStatusAvailable(NewRpgStatus status)
             OutdoorPvP* outdoorPvP = sOutdoorPvPMgr->GetOutdoorPvPToZoneId(zoneId);
             return outdoorPvP != nullptr;
         }
+        */
         default:
             return false;
     }

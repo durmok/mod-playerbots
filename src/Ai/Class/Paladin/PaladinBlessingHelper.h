@@ -10,7 +10,7 @@
 #include "PaladinBlessingRegistry.h"
 #include "PaladinBlessingTypes.h"
 #include "Playerbots.h"
-#include "SpellAuraEffects.h"
+// #include "SpellAuraEffects.h"
 #include <algorithm>
 #include <optional>
 #include <unordered_map>
@@ -44,19 +44,19 @@ namespace ai::blessing
         }
     }
 
-    inline int32 GetAuraStrength(Aura const* aura, AuraType auraType)
+    inline uint32 GetAuraStrength(SpellAuraHolder const* aura, AuraType auraType)
     {
         if (!aura)
             return 0;
 
-        int32 amount = 0;
+        uint32 amount = 0;
         for (uint8 effect = 0; effect < MAX_SPELL_EFFECTS; ++effect)
         {
-            AuraEffect* auraEffect = aura->GetEffect(effect);
-            if (!auraEffect || auraEffect->GetAuraType() != auraType)
+            AuraEffect* auraEffect = aura->GetAuraByEffectIndex(SpellEffectIndex(effect));
+            if (!auraEffect || auraEffect->GetModifier()->m_auraname != auraType)
                 continue;
 
-            amount = std::max(amount, auraEffect->GetAmount());
+            amount = std::max(amount, auraEffect->GetStackAmount());
         }
 
         return amount;
@@ -71,7 +71,7 @@ namespace ai::blessing
         if (category != BASE_MIGHT && category != BASE_WISDOM)
             return 0;
 
-        SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId);
+        SpellInfo const* spellInfo = sSpellMgr.GetSpellInfo(spellId);
         if (!spellInfo)
             return 0;
 
@@ -80,10 +80,10 @@ namespace ai::blessing
         int32 amount = 0;
         for (uint8 effect = 0; effect < MAX_SPELL_EFFECTS; ++effect)
         {
-            if (spellInfo->Effects[effect].ApplyAuraName != auraType)
+            if (spellInfo->EffectApplyAuraName[effect] != auraType)
                 continue;
 
-            amount = std::max(amount, spellInfo->Effects[effect].BasePoints + 1);
+            amount = std::max(amount, spellInfo->EffectBasePoints[effect] + 1);
         }
 
         if (amount <= 0)
@@ -150,13 +150,11 @@ namespace ai::blessing
         if (!member)
             return result;
 
-        for (auto const& pair : member->GetAppliedAuras())
+        // for (auto const& pair : member->GetAppliedAuras())
+        for (auto const& pair : member->GetSpellAuraHolderMap())
         {
-            AuraApplication const* app = pair.second;
-            if (!app)
-                continue;
+            SpellAuraHolder const* aura = pair.second;
 
-            Aura* aura = app->GetBase();
             if (!aura)
                 continue;
 
@@ -167,14 +165,14 @@ namespace ai::blessing
             int32 const strength = (cat == BASE_MIGHT || cat == BASE_WISDOM)
                 ? GetAuraStrength(aura, statAuraTypeFor(cat)) : 0;
 
-            ObjectGuid const caster = aura->GetCasterGUID();
+            ObjectGuid const caster = aura->GetCasterGuid();
             auto cached = humanCasters.find(caster);
             bool const isHuman = cached != humanCasters.end()
                 ? cached->second
                 : (humanCasters[caster] = IsHumanPaladin(caster));
 
             result.push_back({ cat, caster, IsGreaterBlessingSpell(aura->GetId()),
-                               isHuman, aura->GetDuration(), aura->GetMaxDuration(), strength });
+                               isHuman, aura->GetDuration(), aura->GetAuraMaxDuration(), strength });
         }
 
         return result;

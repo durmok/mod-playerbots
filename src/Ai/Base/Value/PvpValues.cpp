@@ -9,9 +9,9 @@
 #include <algorithm>
 
 #include "BattleGroundTactics.h"
-#include "BattlegroundEY.h"
-#include "BattlegroundMgr.h"
-#include "BattlegroundWS.h"
+// #include "BattlegroundEY.h"
+#include "BattleGroundMgr.h"
+#include "BattleGroundWS.h"
 #include "GameObject.h"
 #include "ObjectAccessor.h"
 #include "Playerbots.h"
@@ -27,15 +27,15 @@ bool IsUnavailableCombatTarget(Player const* player, Unit const* target)
 
 bool IsValidWsgCarrier(Player const* player, Unit const* carrier, bool friendly)
 {
-    Battleground const* bg = player ? player->GetBattleground() : nullptr;
+    BattleGround const* bg = player ? player->GetBattleground() : nullptr;
     if (!bg || bg->GetBgTypeID(true) != BATTLEGROUND_WS || bg->GetStatus() != STATUS_IN_PROGRESS || !carrier ||
         !carrier->IsPlayer() || IsUnavailableCombatTarget(player, carrier))
         return false;
     TeamId flagTeam = friendly ? bg->GetOtherTeamId(player->GetTeamId()) : player->GetTeamId();
-    BattlegroundWS const* warsong = static_cast<BattlegroundWS const*>(bg);
+    BattleGroundWS const* warsong = static_cast<BattleGroundWS const*>(bg);
     return (carrier->ToPlayer()->GetTeamId() == player->GetTeamId()) == friendly &&
            warsong->GetFlagState(flagTeam) == BG_WS_FLAG_STATE_ON_PLAYER &&
-           warsong->GetFlagPickerGUID(flagTeam) == carrier->GetGUID();
+           warsong->GetFlagPickerGUID(flagTeam) == carrier->GetObjectGuid();
 }
 
 bool CanRespondToWsgCarrier(PlayerbotAI* botAI, Unit* carrier)
@@ -48,15 +48,15 @@ bool CanRespondToWsgCarrier(PlayerbotAI* botAI, Unit* carrier)
         return false;
     WsgTeamAssignment assignment =
         botAI->GetAiObjectContext()->GetValue<WsgTeamAssignment>("wsg team assignment")->Get();
-    Battleground* bg = bot->GetBattleground();
+    BattleGround* bg = bot->GetBattleground();
     return assignment.Valid && assignment.Returner &&
-           static_cast<BattlegroundWS*>(bg)->GetFlagPickerGUID(bg->GetOtherTeamId(bot->GetTeamId())) != bot->GetGUID();
+           static_cast<BattleGroundWS*>(bg)->GetFlagPickerGUID(bg->GetOtherTeamId(bot->GetTeamId())) != bot->GetObjectGuid();
 }
 
 bool IsWsgEscortTargetAllowed(PlayerbotAI* botAI, Unit const* target)
 {
     Player* bot = botAI->GetBot();
-    Battleground* bg = bot->GetBattleground();
+    BattleGround* bg = bot->GetBattleground();
     if (!bg || bg->GetBgTypeID(true) != BATTLEGROUND_WS)
         return true;
     WsgTeamAssignment assignment =
@@ -76,7 +76,7 @@ bool IsWsgEscortTargetAllowed(PlayerbotAI* botAI, Unit const* target)
 bool ShouldRegroupWsgEscort(PlayerbotAI* botAI)
 {
     Player* bot = botAI->GetBot();
-    Battleground* bg = bot->GetBattleground();
+    BattleGround* bg = bot->GetBattleground();
     if (!bg || bg->GetBgTypeID(true) != BATTLEGROUND_WS || bg->GetStatus() != STATUS_IN_PROGRESS || !bot->IsAlive() ||
         !bot->IsInCombat() || BGTactics::ShouldYieldWsgTactics(botAI))
         return false;
@@ -93,7 +93,7 @@ bool ShouldRegroupWsgEscort(PlayerbotAI* botAI)
 bool IsWsgSupportTarget(PlayerbotAI* botAI, Unit const* target)
 {
     Player* bot = botAI->GetBot();
-    Battleground* bg = bot->GetBattleground();
+    BattleGround* bg = bot->GetBattleground();
     if (!bg || bg->GetBgTypeID(true) != BATTLEGROUND_WS || bg->GetStatus() != STATUS_IN_PROGRESS || !target ||
         !target->IsPlayer() || IsUnavailableCombatTarget(bot, target))
         return false;
@@ -110,7 +110,7 @@ bool IsWsgSupportTarget(PlayerbotAI* botAI, Unit const* target)
     else if (assignment.Defender && !assignment.Escort)
     {
         GameObject* base =
-            bg->GetBGObject(bot->GetTeamId() == TEAM_ALLIANCE ? BG_WS_OBJECT_A_FLAG : BG_WS_OBJECT_H_FLAG);
+            bg->GetBGObject(bot->GetTeamId() == TEAM_ALLIANCE ? WS_EVENT_FLAG_A : WS_EVENT_FLAG_H, {{0}});
         nearObjective = base && target->IsWithinDistInMap(base, baseThreatRadius);
     }
     return nearObjective && bot->CanSeeOrDetect(target) && bot->IsValidAttackTarget(target) &&
@@ -120,19 +120,20 @@ bool IsWsgSupportTarget(PlayerbotAI* botAI, Unit const* target)
 WsgTeamAssignment WsgTeamAssignmentValue::Calculate()
 {
     WsgTeamAssignment assignment;
-    Battleground* bg = bot->GetBattleground();
+    BattleGround* bg = bot->GetBattleground();
     if (!bg || bg->GetBgTypeID(true) != BATTLEGROUND_WS || !bot->IsAlive() || !bot->IsInWorld())
         return assignment;
 
     if (bg->GetStatus() == STATUS_WAIT_JOIN)
     {
         // Only populate the waiting-position rank, not live roles or human-defense observations.
-        for (auto const& [guid, player] : bg->GetPlayers())
+        for (auto const& [guid, bgPlayer] : bg->GetPlayers())
         {
+            Player* player = ObjectAccessor::GetPlayer(bg->GetBgMap(), guid);
             if (!player || !player->IsInWorld() || !player->IsAlive() || player->GetMap() != bot->GetMap() ||
                 player->GetTeamId() != bot->GetTeamId() || !player->GetSession() || !player->GetSession()->IsHeadless())
                 continue;
-            if (guid < bot->GetGUID())
+            if (guid < bot->GetObjectGuid())
                 ++assignment.Role;
         }
         return assignment;
@@ -140,7 +141,7 @@ WsgTeamAssignment WsgTeamAssignmentValue::Calculate()
     if (bg->GetStatus() != STATUS_IN_PROGRESS)
         return assignment;
 
-    BattlegroundWS* warsong = static_cast<BattlegroundWS*>(bg);
+    BattleGroundWS* warsong = static_cast<BattleGroundWS*>(bg);
     ObjectGuid carrierGuid = warsong->GetFlagPickerGUID(bg->GetOtherTeamId(bot->GetTeamId()));
     ObjectGuid friendlyCarrierGuid = carrierGuid;
     Player* friendlyCarrier =
@@ -151,15 +152,16 @@ WsgTeamAssignment WsgTeamAssignmentValue::Calculate()
     std::vector<ObjectGuid> allBots;
     std::map<ObjectGuid, std::pair<uint8, float>> strength;
     bool foundSelf = false;
-    for (auto const& [guid, player] : bg->GetPlayers())
+    for (auto const& [guid, bgPlayer] : bg->GetPlayers())
     {
+        Player* player = ObjectAccessor::GetPlayer(bg->GetBgMap(), guid);
         if (!player || !player->IsInWorld() || player->GetMap() != bot->GetMap() ||
             player->GetTeamId() != bot->GetTeamId())
             continue;
         if (!player->GetSession() || !player->GetSession()->IsHeadless())
             continue;
         allBots.push_back(guid);
-        if (guid == bot->GetGUID())
+        if (guid == bot->GetObjectGuid())
             foundSelf = true;
         if (player->IsAlive() && guid != carrierGuid)
         {
@@ -221,18 +223,18 @@ WsgTeamAssignment WsgTeamAssignmentValue::Calculate()
                 break;
             _escortGuids.push_back(guid);
         }
-    assignment.Role = static_cast<uint32>(std::find(allBots.begin(), allBots.end(), bot->GetGUID()) - allBots.begin());
+    assignment.Role = static_cast<uint32>(std::find(allBots.begin(), allBots.end(), bot->GetObjectGuid()) - allBots.begin());
     assignment.Defenders = static_cast<uint8>(defenderQuota);
     assignment.Escorts = static_cast<uint8>(_escortGuids.size());
-    auto escort = std::find(_escortGuids.begin(), _escortGuids.end(), bot->GetGUID());
+    auto escort = std::find(_escortGuids.begin(), _escortGuids.end(), bot->GetObjectGuid());
     assignment.Escort = escort != _escortGuids.end();
     if (assignment.Escort)
         assignment.EscortIndex = static_cast<uint8>(escort - _escortGuids.begin());
     assignment.BaseDefender = bot->GetGUID() == baseGuard;
-    assignment.Defender = std::find(defenders.begin(), defenders.end(), bot->GetGUID()) != defenders.end();
-    assignment.Attacker = std::find(attackers.begin(), attackers.end(), bot->GetGUID()) != attackers.end();
+    assignment.Defender = std::find(defenders.begin(), defenders.end(), bot->GetObjectGuid()) != defenders.end();
+    assignment.Attacker = std::find(attackers.begin(), attackers.end(), bot->GetObjectGuid()) != attackers.end();
     GameObject* enemyBase =
-        bg->GetBGObject(bot->GetTeamId() == TEAM_ALLIANCE ? BG_WS_OBJECT_H_FLAG : BG_WS_OBJECT_A_FLAG);
+        bg->GetBGObject(bot->GetTeamId() == TEAM_ALLIANCE ? WS_EVENT_FLAG_H : WS_EVENT_FLAG_A, {{0}});
     bool enemyBaseReady = enemyBase && enemyBase->isSpawned() && enemyBase->GetGoState() == GO_STATE_READY &&
                           warsong->GetFlagState(bg->GetOtherTeamId(bot->GetTeamId())) == BG_WS_FLAG_STATE_ON_BASE;
     constexpr float flagRoomCommitRadius = 100.0f;
@@ -288,7 +290,7 @@ WsgTeamAssignment WsgTeamAssignmentValue::Calculate()
                                            : std::min<uint32>(maxReturners, std::max<uint32>(1, defenderQuota));
         for (uint32 i = 0; i < std::min<uint32>(returnQuota, responders.size()); ++i)
         {
-            if (responders[i].second == bot->GetGUID())
+            if (responders[i].second == bot->GetObjectGuid())
                 assignment.Returner = true;
         }
     }
@@ -302,10 +304,10 @@ WsgTeamAssignment WsgTeamAssignmentValue::Calculate()
 
 ObjectGuid WsgSupportTargetValue::Calculate()
 {
-    Battleground* bg = bot->GetBattleground();
+    BattleGround* bg = bot->GetBattleground();
     if (!bg || bg->GetBgTypeID(true) != BATTLEGROUND_WS || bg->GetStatus() != STATUS_IN_PROGRESS || !bot->IsAlive())
         return ObjectGuid::Empty;
-    if (static_cast<BattlegroundWS*>(bg)->GetFlagPickerGUID(bg->GetOtherTeamId(bot->GetTeamId())) == bot->GetGUID())
+    if (static_cast<BattleGroundWS*>(bg)->GetFlagPickerGUID(bg->GetOtherTeamId(bot->GetTeamId())) == bot->GetObjectGuid())
         return ObjectGuid::Empty;
     WsgTeamAssignment assignment = context->GetValue<WsgTeamAssignment>("wsg team assignment")->Get();
     if (!assignment.Valid || (!assignment.Defender && !assignment.Escort))
@@ -330,11 +332,13 @@ ObjectGuid WsgSupportTargetValue::Calculate()
 namespace
 {
 // a game from the random queue records BATTLEGROUND_RB as the player's type: use the rolled map
-BattlegroundTypeId RealBgType(Player* bot)
+BattleGroundTypeId RealBgType(Player* bot)
 {
-    BattlegroundTypeId bgType = bot->GetBattlegroundTypeId();
+    BattleGroundTypeId bgType = bot->GetBattlegroundTypeId();
+    /*
     if (bgType == BATTLEGROUND_RB && bot->GetBattleground())
         bgType = bot->GetBattleground()->GetBgTypeID(true);
+    */
     return bgType;
 }
 }  // namespace
@@ -345,10 +349,10 @@ Unit* FlagCarrierValue::Calculate()
 
     if (botAI->GetBot()->InBattleground())
     {
-        Battleground* battleground = bot->GetBattleground();
+        BattleGround* battleground = bot->GetBattleground();
         if (battleground && battleground->GetBgTypeID(true) == BATTLEGROUND_WS)
         {
-            BattlegroundWS* warsong = static_cast<BattlegroundWS*>(battleground);
+            BattleGroundWS* warsong = static_cast<BattleGroundWS*>(battleground);
             TeamId flagTeam = sameTeam ? battleground->GetOtherTeamId(bot->GetTeamId()) : bot->GetTeamId();
             ObjectGuid guid = warsong->GetFlagPickerGUID(flagTeam);
             carrier = guid.IsEmpty() ? nullptr : ObjectAccessor::GetPlayer(bot->GetMap(), guid);
@@ -358,6 +362,7 @@ Unit* FlagCarrierValue::Calculate()
                        : nullptr;
         }
 
+        /*
         if (RealBgType(botAI->GetBot()) == BATTLEGROUND_EY)
         {
             BattlegroundEY* bg = (BattlegroundEY*)botAI->GetBot()->GetBattleground();
@@ -388,6 +393,7 @@ Unit* FlagCarrierValue::Calculate()
                     return nullptr;
             }
         }
+        */
     }
 
     return carrier;
@@ -395,10 +401,10 @@ Unit* FlagCarrierValue::Calculate()
 
 std::vector<CreatureData const*> BgMastersValue::Calculate()
 {
-    BattlegroundTypeId bgTypeId = (BattlegroundTypeId)stoi(qualifier);
+    BattleGroundTypeId bgTypeId = (BattleGroundTypeId)stoi(qualifier);
 
     std::vector<uint32> entries;
-    std::map<TeamId, std::map<BattlegroundTypeId, std::vector<uint32>>> battleMastersCache =
+    std::map<TeamId, std::map<BattleGroundTypeId, std::vector<uint32>>> battleMastersCache =
         sRandomPlayerbotMgr.getBattleMastersCache();
     entries.insert(entries.end(), battleMastersCache[TEAM_NEUTRAL][bgTypeId].begin(),
                    battleMastersCache[TEAM_NEUTRAL][bgTypeId].end());
@@ -443,7 +449,7 @@ CreatureData const* BgMasterValue::NearestBm(bool allowDead)
         if (!bmPair)
             continue;
 
-        WorldPosition bmPos(bmPair->mapid, bmPair->posX, bmPair->posY, bmPair->posZ, bmPair->orientation);
+        WorldPosition bmPos(bmPair->position.mapId, bmPair->position.x, bmPair->position.y, bmPair->position.z, bmPair->position.o);
 
         float dist = botPos.distance(bmPos);  // This is the aproximate travel distance.
 
@@ -451,11 +457,11 @@ CreatureData const* BgMasterValue::NearestBm(bool allowDead)
         if (rbmPair && rDist <= dist)
             continue;
 
-        CreatureTemplate const* bmTemplate = sObjectMgr->GetCreatureTemplate(bmPair->id);
+        CreatureTemplate const* bmTemplate = sObjectMgr.GetCreatureTemplate(bmPair->creature_id[0]);
         if (!bmTemplate)
             continue;
 
-        FactionTemplateEntry const* bmFactionEntry = sFactionTemplateStore.LookupEntry(bmTemplate->faction);
+        FactionTemplateEntry const* bmFactionEntry = sObjectMgr.GetFactionTemplateEntry(bmTemplate->faction);
 
         // Is the unit hostile?
         if (Unit::GetFactionReactionTo(bot->GetFactionTemplateEntry(), bmFactionEntry) < REP_NEUTRAL)
@@ -467,9 +473,9 @@ CreatureData const* BgMasterValue::NearestBm(bool allowDead)
             continue;
 
         // Is the area hostile?
-        if (area->team == 4 && bot->GetTeamId() == TEAM_ALLIANCE)
+        if (area->Team == 4 && bot->GetTeamId() == TEAM_ALLIANCE)
             continue;
-        if (area->team == 2 && bot->GetTeamId() == TEAM_HORDE)
+        if (area->Team == 2 && bot->GetTeamId() == TEAM_HORDE)
             continue;
 
         if (!allowDead)
@@ -480,7 +486,7 @@ CreatureData const* BgMasterValue::NearestBm(bool allowDead)
                 continue;
 
             // Is the unit dead?
-            if (unit->getDeathState() == DeathState::Dead)
+            if (unit->getDeathState() == DeathState::DEAD)
                 continue;
         }
 
@@ -491,18 +497,18 @@ CreatureData const* BgMasterValue::NearestBm(bool allowDead)
     return rbmPair;
 }
 
-BattlegroundTypeId RpgBgTypeValue::Calculate()
+BattleGroundTypeId RpgBgTypeValue::Calculate()
 {
     GuidPosition guidPosition = AI_VALUE(GuidPosition, "rpg target");
 
     if (guidPosition)
         for (uint32 i = 1; i < MAX_BATTLEGROUND_QUEUE_TYPES; i++)
         {
-            BattlegroundQueueTypeId queueTypeId = (BattlegroundQueueTypeId)i;
+            BattleGroundQueueTypeId queueTypeId = (BattleGroundQueueTypeId)i;
 
-            BattlegroundTypeId bgTypeId = sBattlegroundMgr->BGTemplateId(queueTypeId);
+            BattleGroundTypeId bgTypeId = sBattlegroundMgr->BGTemplateId(queueTypeId);
 
-            Battleground* bg = sBattlegroundMgr->GetBattlegroundTemplate(bgTypeId);
+            BattleGround* bg = sBattlegroundMgr->GetBattlegroundTemplate(bgTypeId);
             if (!bg)
                 continue;
 
@@ -513,7 +519,7 @@ BattlegroundTypeId RpgBgTypeValue::Calculate()
             if (bot->InBattlegroundQueueForBattlegroundQueueType(queueTypeId))
                 continue;
 
-            std::map<TeamId, std::map<BattlegroundTypeId, std::vector<uint32>>> battleMastersCache =
+            std::map<TeamId, std::map<BattleGroundTypeId, std::vector<uint32>>> battleMastersCache =
                 sRandomPlayerbotMgr.getBattleMastersCache();
 
             for (auto& entry : battleMastersCache[TEAM_NEUTRAL][bgTypeId])

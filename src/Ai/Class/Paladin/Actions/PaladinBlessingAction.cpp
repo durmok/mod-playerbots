@@ -12,7 +12,7 @@
 #include "PlayerbotAI.h"
 #include "Playerbots.h"
 #include "SharedDefines.h"
-#include "SpellInfo.h"
+#include "SpellEntry.h"
 #include "SpellMgr.h"
 #include <algorithm>
 #include <array>
@@ -167,7 +167,7 @@ PendingBlessing PaladinBlessingPlanner::SelectCast(
         [](PaladinFlags const& lhs, PaladinFlags const& rhs) { return lhs.guid < rhs.guid; });
     std::optional<std::size_t> selfIdx;
     for (std::size_t i = 0; i < bots.size(); ++i)
-        if (bots[i].guid == _bot->GetGUID())
+        if (bots[i].guid == _bot->GetObjectGuid())
         {
             selfIdx = i;
             break;
@@ -295,8 +295,8 @@ bool PaladinBlessingPlanner::CanBlessNow(Unit* member, uint32 spellId) const
     if (!member || !member->IsAlive() || !_bot->IsValidAssistTarget(member))
         return false;
     // Range gate before the costly CanCastSpell, which reports out-of-range as castable.
-    SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId);
-    if (!spellInfo || !_bot->IsWithinDistInMap(member, spellInfo->GetMaxRange(true)))
+    SpellInfo const* spellInfo = sSpellMgr.GetSpellInfo(spellId);
+    if (!spellInfo || !_bot->IsWithinDistInMap(member, sSpellRangeStore.LookupEntry(spellInfo->rangeIndex)->maxRange))
         return false;
     return _botAI->CanCastSpell(spellId, member);
 }
@@ -307,15 +307,18 @@ namespace
     // Might), but CheckCast only tests that for single-target spells, not the area greaters.
     bool OutrankedByOtherBuff(Unit* caster, Unit* member, SpellInfo const* spell)
     {
+        /*
         uint8 auraMask = 0;
         for (uint8 i = 0; i < MAX_SPELL_EFFECTS; ++i)
-            if (spell->Effects[i].IsAura())
+            if (Spells::IsEffectAppliesAura(spell->Effect[i]))
                 auraMask |= 1 << i;
         for (uint8 i = 0; i < MAX_SPELL_EFFECTS; ++i)
             if ((auraMask & (1 << i)) && !member->IsHighestExclusiveAuraEffect(spell,
-                    spell->Effects[i].ApplyAuraName, spell->Effects[i].CalcValue(caster), auraMask))
+                    spell->EffectApplyAuraName[i], spell->CalculateSimpleValue(SpellEffectIndex(i)), auraMask))
                 return true;
         return false;
+        */
+        return member->HasMorePowerfulSpellActive(spell);
     }
 }
 
@@ -333,7 +336,7 @@ PendingBlessing PaladinBlessingPlanner::SelectGreater(
             greaterId = HighestKnownBlessingRank(_bot, cat, true);
         if (!greaterId || !ai::buff::HasRequiredReagents(_bot, *greaterId))
             continue;
-        SpellInfo const* greaterInfo = sSpellMgr->GetSpellInfo(*greaterId);
+        SpellInfo const* greaterInfo = sSpellMgr.GetSpellInfo(*greaterId);
         if (!greaterInfo)
             continue;
 

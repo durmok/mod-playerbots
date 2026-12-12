@@ -46,13 +46,13 @@ namespace ai::buff
         return false;
     }
 
-    bool BuffBelowRefreshTarget(PlayerbotAI* botAI, Aura* aura, uint32 baseBeforeDuration)
+    bool BuffBelowRefreshTarget(PlayerbotAI* botAI, SpellAuraHolder const* aura, uint32 baseBeforeDuration)
     {
         if (!aura)
             return true;
 
         return botAI->forceRebuff.BuffBelowRefreshTarget(
-            aura->GetDuration(), aura->GetMaxDuration(), baseBeforeDuration);
+            aura->GetAuraDuration(), aura->GetAuraMaxDuration(), baseBeforeDuration);
     }
 
     static bool HasEnoughSameMapMissingPlayersForGroupVariant(
@@ -176,7 +176,7 @@ namespace ai::buff
         if (!spellId)
             return false;
 
-        if (SpellInfo const* info = sSpellMgr->GetSpellInfo(spellId))
+        if (SpellInfo const* info = sSpellMgr.GetSpellInfo(spellId))
         {
             for (int i = 0; i < MAX_SPELL_REAGENTS; ++i)
             {
@@ -266,7 +266,7 @@ namespace ai::buff
 
         uint32 const groupSpellId = botAI->GetAiObjectContext()
             ->GetValue<uint32>("spell id", groupName)->Get();
-        SpellInfo const* groupSpellInfo = sSpellMgr->GetSpellInfo(groupSpellId);
+        SpellInfo const* groupSpellInfo = sSpellMgr.GetSpellInfo(groupSpellId);
         if (!groupSpellInfo)
             return baseName;
 

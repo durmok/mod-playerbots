@@ -57,9 +57,15 @@ Unit* PartyMemberToDispel::Calculate()
     if (spellStart != std::string::npos)
     {
         uint32 const spellId = AI_VALUE2(uint32, "spell id", qualifier.substr(spellStart + 1));
-        if (SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId))
+        if (SpellInfo const* spellInfo = sSpellMgr.GetSpellInfo(spellId))
+        {
+            SpellRangeEntry const* srange = sSpellRangeStore.LookupEntry(spellInfo->rangeIndex);
+            /*
             range = PartyMemberToDispelPredicate::Range{spellInfo->GetMaxRange(true, bot),
                                                         spellInfo->GetMaxRange(false, bot)};
+            */
+            range = PartyMemberToDispelPredicate::Range(srange->maxRange, srange->maxRange);
+        }
     }
 
     PartyMemberToDispelPredicate predicate(botAI, dispelType, range);

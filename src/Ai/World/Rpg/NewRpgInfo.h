@@ -9,7 +9,7 @@
 
 #include <unordered_set>
 
-#include "Define.h"
+#include "Platform/Define.h"
 #include "ObjectGuid.h"
 #include "ObjectMgr.h"
 #include "QuestDef.h"

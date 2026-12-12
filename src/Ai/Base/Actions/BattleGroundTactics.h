@@ -8,13 +8,13 @@
 #define PLAYERBOTS_BATTLEGROUNDTACTICS_H
 
 #include "AiObjectContext.h"
-#include "BattlegroundAV.h"
+#include "BattleGroundAV.h"
 #include "ChooseTargetActions.h"
 #include "MovementActions.h"
 #include "WsgRouteState.h"
 
 class ChatHandler;
-class Battleground;
+class BattleGround;
 class PlayerbotAI;
 struct Position;
 class PositionInfo;
@@ -92,20 +92,27 @@ static std::unordered_map<uint8, AVNodePositionData> AVNodeMovementTargets = {
     {BG_AV_NODES_FROSTWOLF_WTOWER, {Position(-1300.648f, -267.356f, 114.151f), 0.0f}},
 };
 
+typedef std::vector<BattleBotWaypoint> BattleBotPath;
+
+namespace bg_tactics
+{
+
 extern std::vector<BattleBotPath*> const vPaths_WS;
 extern std::vector<BattleBotPath*> const vPaths_AB;
 extern std::vector<BattleBotPath*> const vPaths_AV;
 extern std::vector<BattleBotPath*> const vPaths_EY;
 extern std::vector<BattleBotPath*> const vPaths_IC;
 
+}
+
 class BGTactics : public MovementAction
 {
 public:
     static bool HandleConsoleCommand(ChatHandler* handler, char const* args);
-    uint8 static GetBotStrategyForTeam(Battleground* bg, TeamId teamId);
+    uint8 static GetBotStrategyForTeam(BattleGround* bg, TeamId teamId);
     static void SetBotStrategies(uint32 instanceId, BGStrategyData const& data);
     static void ClearBotStrategies(uint32 instanceId);
-    static uint8 GetWsgDefenderCount(Battleground* bg, TeamId teamId);
+    static uint8 GetWsgDefenderCount(BattleGround* bg, TeamId teamId);
     static bool ShouldYieldWsgTactics(PlayerbotAI* botAI);
 
     BGTactics(PlayerbotAI* botAI, std::string const name = "bg tactics")
@@ -282,6 +289,7 @@ public:
     bool isUseful() override;
 };
 
+/*
 class ArenaTactics : public MovementAction
 {
 public:
@@ -290,7 +298,8 @@ public:
     bool Execute(Event event) override;
 
 private:
-    bool moveToCenter(Battleground* bg);
+    bool moveToCenter(BattleGround* bg);
 };
+*/
 
 #endif

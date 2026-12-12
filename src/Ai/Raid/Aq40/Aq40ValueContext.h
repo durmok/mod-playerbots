@@ -37,7 +37,7 @@ protected:
     ObjectGuid Calculate() override
     {
         Unit* target = Aq40Helpers::ComputeAssignedTarget(botAI);
-        return target ? target->GetGUID() : ObjectGuid::Empty;
+        return target ? target->GetObjectGuid() : ObjectGuid::Empty;
     }
 };
 

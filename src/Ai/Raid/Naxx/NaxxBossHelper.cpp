@@ -53,7 +53,7 @@ bool HeiganBossHelper::UpdateBossAI()
     // Fast dance: Heigan teleports onto his platform, stops attacking (REACT_PASSIVE) and, one second later,
     // channels Plague Cloud for the rest of the phase. The aura is authoritative; "on the platform without a
     // victim" only bridges that first second (and a possibly interrupted channel).
-    Aura* plagueCloud = _unit->GetAura(NaxxSpellIds::PlagueCloud);
+    SpellAuraHolder* plagueCloud = _unit->GetSpellAuraHolder(NaxxSpellIds::PlagueCloud);
     bool idleOnPlatform = !_unit->GetVictim() && _unit->IsWithinDist2d(PlatformX, PlatformY, PlatformRadius);
 
     HeiganFightRegistry& registry = GetHeiganFightRegistry();
@@ -68,7 +68,7 @@ bool HeiganBossHelper::UpdateBossAI()
             ++itr;
     }
 
-    FightState& state = registry.states[_unit->GetGUID()];
+    FightState& state = registry.states[_unit->GetObjectGuid()];
     bool firstObservation = state.lastSeenMs == 0;
     uint32 elapsed = firstObservation ? 0 : now - state.phaseStartMs;
 
@@ -95,7 +95,7 @@ bool HeiganBossHelper::DetectFastPhase(FightState const& state, bool plagueCloud
     return idleOnPlatform && !firstObservation && elapsed + 5000 >= SlowPhaseDurationMs;
 }
 
-void HeiganBossHelper::UpdateFightState(FightState& state, bool fast, Aura const* plagueCloud,
+void HeiganBossHelper::UpdateFightState(FightState& state, bool fast, SpellAuraHolder const* plagueCloud,
                                         bool firstObservation, uint32 now)
 {
     if (fast)
@@ -103,7 +103,7 @@ void HeiganBossHelper::UpdateFightState(FightState& state, bool fast, Aura const
         if (plagueCloud)
         {
             // Exact: the aura is applied PlagueCloudDelayMs into the phase and lasts FastPhaseDurationMs.
-            int32 auraElapsed = plagueCloud->GetMaxDuration() - plagueCloud->GetDuration();
+            int32 auraElapsed = plagueCloud->GetAuraMaxDuration() - plagueCloud->GetAuraDuration();
             if (auraElapsed < 0)
                 auraElapsed = 0;
             state.phaseStartMs = now - PlagueCloudDelayMs - uint32(auraElapsed);

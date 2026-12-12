@@ -25,7 +25,7 @@ float HakkarKeepPoisonousBloodMultiplier::GetValueInEncounter(Action* action)
     // The bots' poison cures. Abolish Poison and Cleansing Totem keep removing it after the cast.
     static std::unordered_set<std::string> const poisonRemovers = {
         "cure poison", "abolish poison", "cleanse", "purify", "cleanse spirit", "cure toxins", "stoneform",
-        "cleansing totem", "call of the elements"};
+        "cleansing totem"/*, "call of the elements"*/};
     std::string const spell = spellAction->getSpell();
     if (!poisonRemovers.count(spell) || !AI_VALUE2(Unit*, "find target", "hakkar"))
         return 1.0f;
@@ -33,14 +33,19 @@ float HakkarKeepPoisonousBloodMultiplier::GetValueInEncounter(Action* action)
     if (spell == "abolish poison" || spell == "cleansing totem")
         return 0.0f;
 
+    /*
     // Call of the Elements drops whatever the water slot of the totem bar holds.
     if (spell == "call of the elements")
     {
-        ActionButton const* water = bot->GetActionButton(TOTEM_BAR_SLOT_WATER);
+        MasterPlayer* mp = bot->GetSession()->GetMasterPlayer();
+        if (!mp)
+            return 1.0f;
+        ActionButton const* water = mp->GetActionButton(TOTEM_BAR_SLOT_WATER);
         bool const cleansingInSlot =
             water && water->GetType() == ACTION_BUTTON_SPELL && water->GetAction() == CLEANSING_TOTEM[0];
         return cleansingInSlot ? 0.0f : 1.0f;
     }
+    */
 
     Unit* target = action->GetTarget();
     return target && target->HasAura(static_cast<uint32>(ZulGurubSpells::SPELL_POISONOUS_BLOOD)) ? 0.0f : 1.0f;

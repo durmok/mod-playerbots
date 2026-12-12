@@ -6,6 +6,7 @@
 
 #include "WarlockTriggers.h"
 #include "GenericTriggers.h"
+#include "InventoryAction.h"
 #include "Player.h"
 #include "PlayerbotAI.h"
 #include "PlayerbotAIConfig.h"
@@ -38,9 +39,31 @@ uint32 GetSoulstoneCount(Player* bot)
     return count;
 }
 
-bool SpellstoneTrigger::IsActive() { return BuffTrigger::IsActive() && AI_VALUE2(uint32, "item count", getName()) > 0; }
+bool CanUseEquipItem(Player* bot, PlayerbotAI* botAI, std::string itemName)
+{
+    // std::vector<Item*> items = AI_VALUE2(std::vector<Item*>, "inventory items", std::move(stoneName));
+    std::vector<Item*> items = InventoryAction(botAI).parseItems(std::move(itemName), ITERATE_ITEMS_IN_EQUIP);
+    if (items.empty())
+        return false;
 
-bool FirestoneTrigger::IsActive() { return BuffTrigger::IsActive() && AI_VALUE2(uint32, "item count", getName()) > 0; }
+    Item* item = items[0];
+    ItemPrototype const* proto = item->GetProto();  
+
+    // if (proto->InventoryType != INVTYPE_NON_EQUIP && !item->IsEquipped())
+    //     return false;
+
+    for (auto const& spellData : proto->Spells)  
+        if (spellData.SpellId && spellData.SpellTrigger == ITEM_SPELLTRIGGER_ON_USE)  
+            if (SpellEntry const* spellInfo = sSpellMgr.GetSpellEntry(spellData.SpellId))  
+                if (bot->IsSpellReady(spellInfo, proto))
+                    return true;
+
+    return false;
+}
+
+bool SpellstoneTrigger::IsActive() { return BuffTrigger::IsActive() && CanUseEquipItem(bot, botAI, getName()); }
+
+bool FirestoneTrigger::IsActive() { return BuffTrigger::IsActive() && CanUseEquipItem(bot, botAI, getName()); }
 
 bool WarlockConjuredItemTrigger::IsActive()
 {
@@ -86,8 +109,8 @@ bool DemonicEmpowermentTrigger::IsActive()
 
 bool DecimationTrigger::IsActive()
 {
-    Aura* aura = botAI->GetAura(getName(), GetTarget(), false, true);
-    return aura && aura->GetDuration() > 3000;
+    SpellAuraHolder const* aura = botAI->GetAura(getName(), GetTarget(), false, true);
+    return aura && aura->GetAuraDuration() > 3000;
 }
 
 // Checks if the bot's mana is below 85% and health is above a low health threshold
@@ -213,7 +236,7 @@ bool WrongPetTrigger::IsActive()
     {
         CreatureTemplate const* ct = pet->GetCreatureTemplate();
         // Check if the pet's NPC entry matches the expected one for the enabled strategy
-        if (ct && ct->Entry == enabledPet->npcEntry)
+        if (ct && ct->entry == enabledPet->npcEntry)
             correctPet = true;
     }
 
