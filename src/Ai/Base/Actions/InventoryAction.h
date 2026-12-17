@@ -17,13 +17,16 @@ struct ItemTemplate;
 class InventoryAction : public Action
 {
 public:
+    InventoryAction(PlayerbotAI* botAI) : Action(botAI) {}
     InventoryAction(PlayerbotAI* botAI, std::string const name) : Action(botAI, name) {}
 
 protected:
     void IterateItems(IterateItemsVisitor* visitor, IterateItemsMask mask = ITERATE_ITEMS_IN_BAGS);
+public:
     void TellItems(std::vector<Item*> const& items);
     void TellItem(Item const* item, uint32 count);
     std::vector<Item*> parseItems(std::string const text, IterateItemsMask mask = ITERATE_ALL_ITEMS);
+protected:
     uint32 GetItemCount(FindItemVisitor* visitor, IterateItemsMask mask = ITERATE_ITEMS_IN_BAGS);
     std::string const parseOutfitName(std::string const outfit);
     ItemIds parseOutfitItems(std::string const outfit);

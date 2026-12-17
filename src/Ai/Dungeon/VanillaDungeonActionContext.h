@@ -8,5 +8,6 @@
 #define PLAYERBOTS_VANILLADUNGEONACTIONCONTEXT_H
 
 #include "MaraActionContext.h"
+#include "ScarActionContext.h"
 
 #endif

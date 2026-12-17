@@ -92,14 +92,14 @@ void AssassinationRogueStrategy::InitTriggers(std::vector<TriggerNode*>& trigger
         )
     );
 
-    triggers.push_back(
+    /* triggers.push_back(
         new TriggerNode(
             "rupture for hunger",
             {
                 NextAction("rupture", ACTION_HIGH + 4)
             }
         )
-    );
+    ); */
 
     triggers.push_back(
         new TriggerNode(

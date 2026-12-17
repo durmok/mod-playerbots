@@ -19,6 +19,10 @@ float ThreatMultiplier::GetValue(Action* action)
     if (!action || action->getThreatType() == Action::ActionThreatType::None)
         return 1.0f;
 
+    // Improve: avoid do not heal to death
+    if (dynamic_cast<CastHealingSpellAction*>(action) && AI_VALUE2(uint8, "health", action->GetTargetName()) <= sPlayerbotAIConfig.CriticalHealth)
+        return 1.0f;
+
     if (!AI_VALUE(bool, "group"))
         return 1.0f;
 

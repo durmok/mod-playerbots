@@ -74,7 +74,9 @@ bool McMoveFromLavaAction::Execute(Event /*event*/)
             if (!member || member == bot || !member->IsAlive() || member->GetMapId() != bot->GetMapId())
                 continue;
 
-            if (member->GetLiquidData().Flags & MAP_LIQUID_TYPE_MAGMA)
+            GridMapLiquidData liq;
+            member->GetLiquidData(&liq);
+            if (liq.type_flags & MAP_LIQUID_TYPE_MAGMA)
                 continue;
 
             float dist = bot->GetDistance(member);
@@ -136,9 +138,9 @@ bool McGolemaggMarkBossAction::Execute(Event /*event*/)
         if (Group* group = bot->GetGroup())
         {
             ObjectGuid currentSkullGuid = group->GetTargetIcon(RtiTargetValue::skullIndex);
-            if (currentSkullGuid.IsEmpty() || currentSkullGuid != boss->GetGUID())
+            if (currentSkullGuid.IsEmpty() || currentSkullGuid != boss->GetObjectGuid())
             {
-                group->SetTargetIcon(RtiTargetValue::skullIndex, bot->GetGUID(), boss->GetGUID());
+                group->SetTargetIcon(RtiTargetValue::skullIndex, bot->GetObjectGuid(), boss->GetObjectGuid());
                 return true;
             }
         }
@@ -303,9 +305,12 @@ bool McGolemaggAssistTankAttackCoreRagerAction::Execute(Event event)
 Unit* McCoreHoundMarkAction::GetTarget()
 {
     Unit* highestHealthHound = nullptr;
-    for (auto const& [guid, ref] : bot->GetThreatMgr().GetThreatenedByMeList())
+    // for (auto const& ref : bot->GetThreatMgr().GetThreatenedByMeList())
+    HostileReference* ref = bot->GetHostileRefManager().getFirst();
+    while (ref)
     {
-        Unit* unit = ref->GetOwner();
+        Unit* unit = ref->getSourceUnit();
+        ref = ref->next();
         if (unit && unit->IsAlive() && unit->GetEntry() == NPC_CORE_HOUND)
         {
             if (!highestHealthHound || unit->GetHealth() > highestHealthHound->GetHealth())
@@ -318,7 +323,7 @@ Unit* McCoreHoundMarkAction::GetTarget()
 
     Group* group = bot->GetGroup();
     ObjectGuid currentSkullGuid = group ? group->GetTargetIcon(RtiTargetValue::skullIndex) : ObjectGuid::Empty;
-    if (!currentSkullGuid.IsEmpty() && currentSkullGuid != highestHealthHound->GetGUID())
+    if (!currentSkullGuid.IsEmpty() && currentSkullGuid != highestHealthHound->GetObjectGuid())
     {
         // Only switch skull if the new target has meaningfully more health (10% buffer) to prevent rapid re-marking
         if (Unit* currentSkullUnit = botAI->GetUnit(currentSkullGuid))
@@ -326,7 +331,7 @@ Unit* McCoreHoundMarkAction::GetTarget()
                 return nullptr;
     }
 
-    if (currentSkullGuid.IsEmpty() || currentSkullGuid != highestHealthHound->GetGUID())
+    if (currentSkullGuid.IsEmpty() || currentSkullGuid != highestHealthHound->GetObjectGuid())
         return highestHealthHound;
 
     return nullptr;
@@ -338,7 +343,7 @@ bool McCoreHoundMarkAction::Execute(Event /*event*/)
     if (!target)
         return false;
 
-    bot->GetGroup()->SetTargetIcon(RtiTargetValue::skullIndex, bot->GetGUID(), target->GetGUID());
+    bot->GetGroup()->SetTargetIcon(RtiTargetValue::skullIndex, bot->GetObjectGuid(), target->GetObjectGuid());
     return true;
 }
 

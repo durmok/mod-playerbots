@@ -11,7 +11,7 @@
 #include "Event.h"
 #include "Group.h"
 #include "GuildMgr.h"
-#include "GuildTaskMgr.h"
+// #include "GuildTaskMgr.h"
 #include "ItemUsageValue.h"
 #include "LootObjectStack.h"
 #include "LootStrategyValue.h"
@@ -24,6 +24,7 @@
 namespace
 {
 // Blood of Innocents is a quest item, so the item class is ignored. Troll Sweat (gray) is listed for a lock.
+/*
 std::unordered_set<uint32> const& GetLockKeyItems()
 {
     static std::unordered_set<uint32> const items = []
@@ -45,6 +46,24 @@ std::unordered_set<uint32> const& GetLockKeyItems()
 
     return items;
 }
+*/
+bool IsLockKeyItem(uint32 id)
+{
+    if (LockEntry const* lock = sLockStore.LookupEntry(id))
+    {
+        for (uint8 i = 0; i < MAX_LOCK_CASE; ++i)
+        {
+            if (lock->Type[i] != LOCK_KEY_ITEM || !lock->Index[i])
+                continue;
+
+            ItemTemplate const* proto = sObjectMgr.GetItemTemplate(lock->Index[i]);
+            if (proto && proto->Quality > ITEM_QUALITY_POOR)
+                // keys.insert(lock->Index[i]);
+                return true;
+        }
+    }
+    return false;
+}
 
 // A SelfBot is its own master and loots keys for itself.
 bool HasOtherGameClientMaster(PlayerbotAI* botAI)
@@ -55,7 +74,7 @@ bool HasOtherGameClientMaster(PlayerbotAI* botAI)
 // Unique keys cannot be taken by someone who already holds one.
 bool CanTakeKey(Player* player, uint32 itemId)
 {
-    ItemTemplate const* proto = sObjectMgr->GetItemTemplate(itemId);
+    ItemTemplate const* proto = sObjectMgr.GetItemTemplate(itemId);
     return proto && (!proto->MaxCount || !player->HasItemCount(itemId, proto->MaxCount, true));
 }
 
@@ -65,7 +84,7 @@ bool IsKeyForHuman(uint32 itemId, PlayerbotAI* botAI)
     Player* bot = botAI->GetBot();
     Group* group = bot->GetGroup();
     if (!group || !bot->GetMap()->IsNonRaidDungeon() || !HasOtherGameClientMaster(botAI) ||
-        !GetLockKeyItems().contains(itemId))
+        !IsLockKeyItem(itemId))
         return false;
 
     for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
@@ -92,9 +111,14 @@ bool LootAction::Execute(Event /*event*/)
     LootObject prevLoot = AI_VALUE(LootObject, "loot target");
     if (!prevLoot.IsEmpty() && prevLoot.guid != lootObject.guid)
     {
+        /*
         WorldPacket* packet = new WorldPacket(CMSG_LOOT_RELEASE, 8);
         *packet << prevLoot.guid;
         bot->GetSession()->QueuePacket(packet);
+        */
+        auto packet = std::make_unique<WorldPackets::Loot::LootRelease>();
+        packet->guid = prevLoot.guid;
+        bot->GetSession()->QueuePacket(std::move(packet));
     }
 
     context->GetValue<LootObject>("loot target")->Set(lootObject);
@@ -201,7 +225,7 @@ bool OpenLootAction::DoLoot(LootObject& lootObject)
 
     if (creature)
     {
-        SkillType skill = creature->GetCreatureTemplate()->GetRequiredLootSkill();
+        uint32 skill = creature->GetCreatureTemplate()->GetRequiredLootSkill();
         if (!CanOpenLock(skill, lootObject.reqSkillValue))
             return false;
 
@@ -272,13 +296,13 @@ uint32 OpenLootAction::GetOpeningSpell(LootObject& lootObject, GameObject* go)
     {
         uint32 spellId = itr->first;
 
-        if (itr->second->State == PLAYERSPELL_REMOVED || !itr->second->Active)
+        if (itr->second.state == PLAYERSPELL_REMOVED || !itr->second.active)
             continue;
 
         if (spellId == MINING || spellId == HERB_GATHERING)
             continue;
 
-        SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId);
+        SpellInfo const* spellInfo = sSpellMgr.GetSpellInfo(spellId);
         if (!spellInfo)
             continue;
 
@@ -291,7 +315,7 @@ uint32 OpenLootAction::GetOpeningSpell(LootObject& lootObject, GameObject* go)
         if (spellId == MINING || spellId == HERB_GATHERING)
             continue;
 
-        SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId);
+        SpellInfo const* spellInfo = sSpellMgr.GetSpellInfo(spellId);
         if (spellInfo && CanOpenLock(lootObject, spellInfo, go))
             return spellId;
     }
@@ -306,11 +330,11 @@ bool OpenLootAction::CanOpenLock(LootObject& lootObject, SpellInfo const* spellI
 
     for (uint8 effIndex = 0; effIndex <= EFFECT_2; effIndex++)
     {
-        if (spellInfo->Effects[effIndex].Effect != SPELL_EFFECT_OPEN_LOCK &&
-            spellInfo->Effects[effIndex].Effect != SPELL_EFFECT_SKINNING)
+        if (spellInfo->Effect[effIndex] != SPELL_EFFECT_OPEN_LOCK &&
+            spellInfo->Effect[effIndex] != SPELL_EFFECT_SKINNING)
             continue;
 
-        if (uint32(spellInfo->Effects[effIndex].MiscValue) == lootObject.GetLockType())
+        if (uint32(spellInfo->EffectMiscValue[effIndex]) == lootObject.GetLockType())
             return CanOpenLock(lootObject.skillId, lootObject.reqSkillValue);
     }
 
@@ -385,15 +409,15 @@ uint32 stackCount = urand(1, proto->GetMaxStackSize());
     if (!item)
         return false;
 
-    uint32 auction_time = uint32(urand(8, 24) * HOUR * sWorld->getConfig(CONFIG_FLOAT_RATE_AUCTION_TIME));
+    uint32 auction_time = uint32(urand(8, 24) * HOUR * sWorld.getConfig(CONFIG_FLOAT_RATE_AUCTION_TIME));
 
     AuctionEntry* auctionEntry = new AuctionEntry;
-    auctionEntry->Id = sObjectMgr->GenerateAuctionID();
-    auctionEntry->itemGuidLow = item->GetGUID().GetCounter();
+    auctionEntry->Id = sObjectMgr.GenerateAuctionID();
+    auctionEntry->itemGuidLow = item->GetObjectGuid().GetCounter();
     auctionEntry->itemTemplate = item->GetEntry();
     auctionEntry->itemCount = item->GetCount();
     auctionEntry->itemRandomPropertyId = item->GetItemRandomPropertyId();
-    auctionEntry->owner = bot->GetGUID().GetCounter();
+    auctionEntry->owner = bot->GetObjectGuid().GetCounter();
     auctionEntry->startbid = bidPrice;
     auctionEntry->bidder = 0;
     auctionEntry->bid = 0;
@@ -440,7 +464,7 @@ bool StoreLootAction::Execute(Event event)
 
     LootObjectStack* availableLoot = AI_VALUE(LootObjectStack*, "available loot");
     ObjectGuid currentLoot = bot->GetLootGUID();
-    if (loot_type == LOOT_NONE)
+    if (!loot_type)
     {
         availableLoot->RetryLoot(guid);
         if (AI_VALUE(LootObject, "loot target").guid == guid)
@@ -465,7 +489,7 @@ bool StoreLootAction::Execute(Event event)
     availableLoot->LootOpened(guid);
 
     if (!currentLoot)
-        bot->SetLootGUID(guid);
+        bot->SetLootGuid(guid);
 
     if (gold > 0)
     {
@@ -473,6 +497,10 @@ bool StoreLootAction::Execute(Event event)
         bot->GetSession()->QueuePacket(packet);
         // bot->GetSession()->HandleLootMoneyOpcode(packet);
     }
+
+    bool isAltBot = botAI->IsAltBot();
+    // vanilla not trigger roll by item is gameobject, force take item and annouce
+    bool isGameObject = guid.IsGameObject();
 
     for (uint8 i = 0; i < items; ++i)
     {
@@ -495,9 +523,59 @@ bool StoreLootAction::Execute(Event event)
         if (loot_type != LOOT_SKINNING && !IsLootAllowed(itemid, botAI))
             continue;
 
-        ItemTemplate const* proto = sObjectMgr->GetItemTemplate(itemid);
+        ItemTemplate const* proto = sObjectMgr.GetItemTemplate(itemid);
         if (!proto)
             continue;
+
+        // #include "SSCHelpers.h"
+        // #include "TKHelpers.h"
+        // using namespace TkHelpers;
+        // using namespace SerpentShrineCavernHelpers;
+        if (isAltBot)
+        {
+            switch (itemid)
+            {
+                // Lady Vashj <Coilfang Matron>
+                case 31088:
+                // Kael'thas Sunstrider
+                case 30311:
+                case 30312:
+                case 30313:
+                case 30314:
+                case 30316:
+                case 30317:
+                case 30318:
+                case 30319:
+                    break;
+                default:
+                {
+                    // for low level bots to auto pick poor or normal equipment
+                    bool store = false;
+                    if (proto->Quality < ITEM_QUALITY_UNCOMMON)
+                    {
+                        switch (proto->Class)
+                        {
+                            case ITEM_CLASS_WEAPON:
+                            case ITEM_CLASS_ARMOR:
+                            {
+                                ItemUsage usage = AI_VALUE2(ItemUsage, "item usage", std::to_string(proto->ItemId));
+                                store = usage == ITEM_USAGE_EQUIP || usage == ITEM_USAGE_REPLACE || usage == ITEM_USAGE_BAD_EQUIP;
+                                break;
+                            }
+                        }
+                    }
+
+                    // remedy for vanilla not trigger roll by items in gameobject
+                    if (!store && isGameObject && proto->Quality >= ITEM_QUALITY_UNCOMMON)
+                        store = true;
+
+                    if (!store)
+                        continue;
+
+                    break;
+                }
+            }
+        }
 
         // Skip loot that isn't useful when bags are nearly full.
         if (!IsRealPlayer(botAI->GetMaster()) && AI_VALUE(uint8, "bag space") > 80)
@@ -534,18 +612,18 @@ bool StoreLootAction::Execute(Event event)
             }
         }
 
-        Player* master = botAI->GetMaster();
-        if (sRandomPlayerbotMgr.IsRandomBot(bot) && master)
-        {
-            uint32 price = itemcount * proto->BuyPrice * sRandomPlayerbotMgr.GetBuyMultiplier(bot) + gold;
-            if (price)
-                sRandomPlayerbotMgr.AddTradeDiscount(bot, master, price);
+        // Player* master = botAI->GetMaster();
+        // if (sRandomPlayerbotMgr.IsRandomBot(bot) && master)
+        // {
+        //     uint32 price = itemcount * proto->BuyPrice * sRandomPlayerbotMgr.GetBuyMultiplier(bot) + gold;
+        //     if (price)
+        //         sRandomPlayerbotMgr.AddTradeDiscount(bot, master, price);
 
-            if (Group* group = bot->GetGroup())
-                for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
-                    if (ref->GetSource() != bot)
-                        GuildTaskMgr::instance().CheckItemTask(itemid, itemcount, ref->GetSource(), bot);
-        }
+        //     if (Group* group = bot->GetGroup())
+        //         for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
+        //             if (ref->GetSource() != bot)
+        //                 GuildTaskMgr::instance().CheckItemTask(itemid, itemcount, ref->GetSource(), bot);
+        // }
 
         WorldPacket* packet = new WorldPacket(CMSG_AUTOSTORE_LOOT_ITEM, 1);
         *packet << itemindex;
@@ -556,21 +634,24 @@ bool StoreLootAction::Execute(Event event)
 
         if (proto->Quality > ITEM_QUALITY_NORMAL && !urand(0, 50) &&
             botAI->HasStrategy("emote", BOT_STATE_NON_COMBAT) && sPlayerbotAIConfig.RandomBotEmote)
-            botAI->PlayEmote(TEXT_EMOTE_CHEER);
+            botAI->PlayEmote(TEXTEMOTE_CHEER);
 
         if (proto->Quality >= ITEM_QUALITY_RARE && !urand(0, 1) && botAI->HasStrategy("emote", BOT_STATE_NON_COMBAT) &&
             sPlayerbotAIConfig.RandomBotEmote)
-            botAI->PlayEmote(TEXT_EMOTE_CHEER);
+            botAI->PlayEmote(TEXTEMOTE_CHEER);
 
         BroadcastHelper::BroadcastLootingItem(botAI, bot, proto);
     }
 
+    /*
     // Nothing storable: defer instead of reopening the window in a loop. Corpses too: a key
     // left for a human stays on the corpse, and a removed corpse is re-added at once.
     if (autostored == 0)
         availableLoot->DeferLoot(guid);
     else
         availableLoot->Remove(guid);
+    */
+    availableLoot->Remove(guid);
 
     if (AI_VALUE(LootObject, "loot target").guid == guid)
         context->GetValue<LootObject>("loot target")->Set(LootObject());
@@ -588,7 +669,7 @@ bool StoreLootAction::IsLootAllowed(uint32 itemid, PlayerbotAI* botAI)
     AiObjectContext* context = botAI->GetAiObjectContext();
     LootStrategy* lootStrategy = AI_VALUE(LootStrategy*, "loot strategy");
 
-    ItemTemplate const* proto = sObjectMgr->GetItemTemplate(itemid);
+    ItemTemplate const* proto = sObjectMgr.GetItemTemplate(itemid);
     if (!proto)
         return false;
 
@@ -608,15 +689,15 @@ bool StoreLootAction::IsLootAllowed(uint32 itemid, PlayerbotAI* botAI)
     for (uint8 slot = 0; slot < MAX_QUEST_LOG_SIZE; ++slot)
     {
         uint32 entry = botAI->GetBot()->GetQuestSlotQuestId(slot);
-        Quest const* quest = sObjectMgr->GetQuestTemplate(entry);
+        Quest const* quest = sObjectMgr.GetQuestTemplate(entry);
         if (!quest)
             continue;
 
         for (uint8 i = 0; i < 4; i++)
         {
-            if (quest->RequiredItemId[i] == itemid)
+            if (quest->ReqItemId[i] == itemid)
             {
-                // if (AI_VALUE2(uint32, "item count", proto->Name1) < quest->RequiredItemCount[i])
+                // if (AI_VALUE2(uint32, "item count", proto->Name1) < quest->ReqItemCount[i])
                 // {
                 //     if (botAI->GetMaster() && sPlayerbotAIConfig.SyncQuestWithPlayer)
                 //         return false; //Quest is autocomplete for the bot so no item needed.
@@ -664,7 +745,7 @@ void StoreLootAction::HandOffKeyClaim(Creature* creature)
     {
         // Free-for-all keys (Crescent Key) give every player their own copy.
         if (!item.is_looted && !item.freeforall && (item.is_underthreshold || roundRobin) &&
-            GetLockKeyItems().contains(item.itemid) && !IsLootAllowed(item.itemid, botAI))
+            IsLockKeyItem(item.itemid) && !IsLootAllowed(item.itemid, botAI))
         {
             keyId = item.itemid;
             break;
@@ -674,6 +755,7 @@ void StoreLootAction::HandOffKeyClaim(Creature* creature)
     if (!keyId)
         return;
 
+    /*
     Player* newLooter = nullptr;
     Player* master = botAI->GetMaster();
     if (master->GetGroup() == group && master->IsAtLootRewardDistance(creature) && CanTakeKey(master, keyId))
@@ -693,6 +775,7 @@ void StoreLootAction::HandOffKeyClaim(Creature* creature)
     creature->loot.roundRobinPlayer = newLooter->GetGUID();
     group->SendLooter(creature, newLooter);
     creature->ForceValuesUpdateAtIndex(UNIT_DYNAMIC_FLAGS);
+    */
 }
 
 bool ReleaseLootAction::Execute(Event /*event*/)

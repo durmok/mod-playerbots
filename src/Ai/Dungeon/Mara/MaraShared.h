@@ -7,9 +7,9 @@
 #ifndef PLAYERBOTS_MARASHARED_H
 #define PLAYERBOTS_MARASHARED_H
 
-#include "Define.h"
+#include "SharedDefines.h"
 #include "ObjectGuid.h"
-#include "Position.h"
+// #include "Position.h"
 #include <vector>
 
 class Player;

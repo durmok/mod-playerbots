@@ -24,7 +24,7 @@ public:
         creators["nc"] = &PriestStrategyFactoryInternal::nc;
         creators["pull"] = &PriestStrategyFactoryInternal::pull;
         creators["aoe"] = &PriestStrategyFactoryInternal::shadow_aoe;
-        creators["shadow aoe"] = &PriestStrategyFactoryInternal::shadow_aoe;
+        // creators["shadow aoe"] = &PriestStrategyFactoryInternal::shadow_aoe;
         creators["dps debuff"] = &PriestStrategyFactoryInternal::shadow_debuff;
         creators["shadow debuff"] = &PriestStrategyFactoryInternal::shadow_debuff;
         creators["cure"] = &PriestStrategyFactoryInternal::cure;

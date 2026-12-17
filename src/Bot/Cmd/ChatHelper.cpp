@@ -9,12 +9,12 @@
 #include "Common.h"
 #include "DBCStores.h"
 #include "Item.h"
-#include "ItemTemplate.h"
+#include "ItemPrototype.h"
 #include "ObjectMgr.h"
 #include "Player.h"
 #include "PlayerbotSpellRepository.h"
 #include "Playerbots.h"
-#include "SpellInfo.h"
+#include "SpellEntry.h"
 #include "World.h"
 #include <array>
 #include <regex>
@@ -63,8 +63,9 @@ ChatHelper::ChatHelper(PlayerbotAI* botAI) : PlayerbotAIAware(botAI)
     itemQualities["yellow"] = ITEM_QUALITY_LEGENDARY;
     itemQualities["orange"] = ITEM_QUALITY_LEGENDARY;
     itemQualities["artifact"] = ITEM_QUALITY_ARTIFACT;
-    itemQualities["heirloom"] = ITEM_QUALITY_HEIRLOOM;
+    // itemQualities["heirloom"] = ITEM_QUALITY_HEIRLOOM;
 
+    /*
     consumableSubClasses["potion"] = ITEM_SUBCLASS_POTION;
     consumableSubClasses["elixir"] = ITEM_SUBCLASS_ELIXIR;
     consumableSubClasses["flask"] = ITEM_SUBCLASS_FLASK;
@@ -72,10 +73,12 @@ ChatHelper::ChatHelper(PlayerbotAI* botAI) : PlayerbotAIAware(botAI)
     consumableSubClasses["food"] = ITEM_SUBCLASS_FOOD;
     consumableSubClasses["bandage"] = ITEM_SUBCLASS_BANDAGE;
     consumableSubClasses["enchant"] = ITEM_SUBCLASS_CONSUMABLE_OTHER;
+    */
 
     projectileSubClasses["arrows"] = ITEM_SUBCLASS_ARROW;
     projectileSubClasses["bullets"] = ITEM_SUBCLASS_BULLET;
 
+    /*
     tradeSubClasses["cloth"] = ITEM_SUBCLASS_CLOTH;
     tradeSubClasses["leather"] = ITEM_SUBCLASS_LEATHER;
     tradeSubClasses["metal"] = ITEM_SUBCLASS_METAL_STONE;
@@ -86,6 +89,7 @@ ChatHelper::ChatHelper(PlayerbotAI* botAI) : PlayerbotAIAware(botAI)
     tradeSubClasses["elemental"] = ITEM_SUBCLASS_ELEMENTAL;
     tradeSubClasses["disenchants"] = ITEM_SUBCLASS_ENCHANTING;
     tradeSubClasses["enchanting"] = ITEM_SUBCLASS_ENCHANTING;
+    */
     // Note: gems/jewels are ITEM_CLASS_GEM, not a trade-goods subclass, so they are not
     // mapped here (a JEWELCRAFTING trade-goods match would miss actual gems).
 
@@ -121,7 +125,7 @@ ChatHelper::ChatHelper(PlayerbotAI* botAI) : PlayerbotAIAware(botAI)
     skills["herbalism"] = SKILL_HERBALISM;
     skills["mining"] = SKILL_MINING;
     skills["skinning"] = SKILL_SKINNING;
-    skills["jewelcrafting"] = SKILL_JEWELCRAFTING;
+    // skills["jewelcrafting"] = SKILL_JEWELCRAFTING;
 
     chats["party"] = CHAT_MSG_PARTY;
     chats["p"] = CHAT_MSG_PARTY;
@@ -189,9 +193,9 @@ ChatHelper::ChatHelper(PlayerbotAI* botAI) : PlayerbotAIAware(botAI)
     races[RACE_ORC] = "Orc";
     races[RACE_TAUREN] = "Tauren";
     races[RACE_TROLL] = "Troll";
-    races[RACE_UNDEAD_PLAYER] = "Undead";
-    races[RACE_BLOODELF] = "Blood Elf";
-    races[RACE_DRAENEI] = "Draenei";
+    races[RACE_UNDEAD] = "Undead";
+    // races[RACE_BLOODELF] = "Blood Elf";
+    // races[RACE_DRAENEI] = "Draenei";
 }
 
 std::string const ChatHelper::formatMoney(uint32 copper)
@@ -297,11 +301,11 @@ ItemIds ChatHelper::parseItems(std::string const text)
     size_t pos = 0;
     while (true)
     {
-        auto i = text.find("Hitem:", pos);
+        auto i = text.find("item:", pos);
         if (i == std::string::npos)
             break;
 
-        pos = i + 6;
+        pos = i + 5;
         auto endPos = text.find(':', pos);
         if (endPos == std::string::npos)
             break;
@@ -370,11 +374,12 @@ std::string const ChatHelper::FormatQuest(Quest const* quest)
     }
 
     std::ostringstream out;
-    QuestLocale const* locale = sObjectMgr->GetQuestLocale(quest->GetQuestId());
-    std::string questTitle;
+    QuestLocale const* locale = sObjectMgr.GetQuestLocale(quest->GetQuestId());
+    std::string questTitle = quest->GetTitle();
 
-    if (locale && locale->Title.size() > sWorld->GetDefaultDbcLocale())
-        questTitle = locale->Title[sWorld->GetDefaultDbcLocale()];
+    uint32 loc = sObjectMgr.GetIndexForLocale(sWorld.GetDefaultDbcLocale());
+    if (locale && locale->Title.size() > loc)
+        questTitle = locale->Title[loc];
 
     if (questTitle.empty())
         questTitle = quest->GetTitle();
@@ -386,18 +391,19 @@ std::string const ChatHelper::FormatQuest(Quest const* quest)
 std::string const ChatHelper::FormatGameobject(GameObject* go)
 {
     std::ostringstream out;
-    out << "|cffffff00|Hfound:" << go->GetGUID().GetRawValue() << ":" << go->GetEntry() << ":"
-        << "|h[" << go->GetNameForLocaleIdx(sWorld->GetDefaultDbcLocale()) << "]|h|r";
+    out << "|cffffff00|Hfound:" << go->GetObjectGuid().GetRawValue() << ":" << go->GetEntry() << ":"
+        << "|h[" << go->GetNameForLocaleIdx(sObjectMgr.GetIndexForLocale(sWorld.GetDefaultDbcLocale())) << "]|h|r";
     return out.str();
 }
 
 std::string const ChatHelper::FormatWorldobject(WorldObject* wo)
 {
+    uint32 loc = sObjectMgr.GetIndexForLocale(sWorld.GetDefaultDbcLocale());
     std::ostringstream out;
-    out << "|cffffff00|Hfound:" << wo->GetGUID().GetRawValue() << ":" << wo->GetEntry() << ":"
+    out << "|cffffff00|Hfound:" << wo->GetObjectGuid().GetRawValue() << ":" << wo->GetEntry() << ":"
         << "|h[";
-    out << (wo->ToGameObject() ? ((GameObject*)wo)->GetNameForLocaleIdx(sWorld->GetDefaultDbcLocale())
-                               : wo->GetNameForLocaleIdx(sWorld->GetDefaultDbcLocale()))
+    out << (wo->ToGameObject() ? ((GameObject*)wo)->GetNameForLocaleIdx(loc)
+                               : wo->GetNameForLocaleIdx(loc))
         << "]|h|r";
     return out.str();
 }
@@ -408,9 +414,9 @@ std::string const ChatHelper::FormatWorldEntry(int32 entry)
     GameObjectTemplate const* gInfo = nullptr;
 
     if (entry > 0)
-        cInfo = sObjectMgr->GetCreatureTemplate(entry);
+        cInfo = sObjectMgr.GetCreatureTemplate(entry);
     else
-        gInfo = sObjectMgr->GetGameObjectTemplate(entry * -1);
+        gInfo = sObjectMgr.GetGameObjectTemplate(entry * -1);
 
     std::ostringstream out;
     out << "|cFFFFFF00|Hentry:" << abs(entry) << ":"
@@ -419,7 +425,7 @@ std::string const ChatHelper::FormatWorldEntry(int32 entry)
     if (entry < 0 && gInfo)
         out << gInfo->name;
     else if (entry > 0 && cInfo)
-        out << cInfo->Name;
+        out << cInfo->name;
     else
         out << "unknown";
 
@@ -430,8 +436,8 @@ std::string const ChatHelper::FormatWorldEntry(int32 entry)
 std::string const ChatHelper::FormatSpell(SpellInfo const* spellInfo)
 {
     std::ostringstream out;
-    std::string spellName = spellInfo->SpellName[sWorld->GetDefaultDbcLocale()] ?
-        spellInfo->SpellName[sWorld->GetDefaultDbcLocale()] : spellInfo->SpellName[LOCALE_enUS];
+    std::string spellName = !spellInfo->SpellName[sWorld.GetDefaultDbcLocale()].empty() ?
+        spellInfo->SpellName[sWorld.GetDefaultDbcLocale()] : spellInfo->SpellName[LOCALE_enUS];
     out << "|cffffffff|Hspell:" << spellInfo->Id << "|h[" << spellName << "]|h|r";
     return out.str();
 }
@@ -461,8 +467,8 @@ std::string ChatHelper::EncodeRecipeBits(std::vector<bool> const& known)
 static std::string FormatTradeSkillLink(SpellInfo const* tradeSpell, uint16 skillValue, uint16 maxSkillValue,
                                         ObjectGuid owner, std::string const& recipes)
 {
-    std::string spellName = tradeSpell->SpellName[sWorld->GetDefaultDbcLocale()]
-                                ? tradeSpell->SpellName[sWorld->GetDefaultDbcLocale()]
+    std::string spellName = !tradeSpell->SpellName[sWorld.GetDefaultDbcLocale()].empty()
+                                ? tradeSpell->SpellName[sWorld.GetDefaultDbcLocale()]
                                 : tradeSpell->SpellName[LOCALE_enUS];
 
     std::ostringstream out;
@@ -482,7 +488,7 @@ std::string const ChatHelper::FormatProfessionLink(Player* player, uint32 skill)
     if (!linkData)
         return "";
 
-    SpellInfo const* tradeSpell = sSpellMgr->GetSpellInfo(linkData->tradeSpellId);
+    SpellInfo const* tradeSpell = sSpellMgr.GetSpellInfo(linkData->tradeSpellId);
     if (!tradeSpell)
         return "";
 
@@ -495,15 +501,16 @@ std::string const ChatHelper::FormatProfessionLink(Player* player, uint32 skill)
         known.push_back(forPlayer && !entry.bindOnPickup && player->HasSpell(entry.spellId));
     }
 
-    return FormatTradeSkillLink(tradeSpell, player->GetSkillValue(skill), player->GetMaxSkillValue(skill),
+    return FormatTradeSkillLink(tradeSpell, player->GetSkillValue(skill), player->GetSkillMax(skill),
                                 player->GetGUID(), EncodeRecipeBits(known));
 }
 
 std::string const ChatHelper::GetItemName(ItemTemplate const* proto, int32 randomPropertyId)
 {
     std::string itemName;
-    LocaleConstant locale = sWorld->GetDefaultDbcLocale();
-    ItemLocale const* itemLocale = sObjectMgr->GetItemLocale(proto->ItemId);
+    LocaleConstant locale = sWorld.GetDefaultDbcLocale();
+    /*
+    ItemLocale const* itemLocale = sObjectMgr.GetItemLocale(proto->ItemId);
 
     if (itemLocale && itemLocale->Name.size() > locale)
         itemName = itemLocale->Name[locale];
@@ -518,7 +525,7 @@ std::string const ChatHelper::GetItemName(ItemTemplate const* proto, int32 rando
         return itemName;
 
     // Negative ids are random suffixes ("of the Bear"), positive ids are random properties.
-    std::array<char const*, 16> const* suffixNames = nullptr;
+    std::array<char const*, 8> const* suffixNames = nullptr;
     if (randomPropertyId < 0)
     {
         if (ItemRandomSuffixEntry const* entry = sItemRandomSuffixStore.LookupEntry(-randomPropertyId))
@@ -543,6 +550,13 @@ std::string const ChatHelper::GetItemName(ItemTemplate const* proto, int32 rando
         itemName += ' ';
         itemName += suffixName;
     }
+    */
+
+    itemName = proto->Name1;  
+    ItemRandomPropertiesEntry const* randomProp = nullptr;  
+    if (randomPropertyId)  
+        randomProp = sItemRandomPropertiesStore.LookupEntry(randomPropertyId);  
+    Item::GetLocalizedNameWithSuffix(itemName, proto, randomProp, -1, locale);  
 
     return itemName;
 }
@@ -575,11 +589,28 @@ std::string const ChatHelper::FormatItem(Item const* item, uint32 count, uint32 
     // Field six stays 0: the core's link validator rejects anything else.
     Player const* owner = item->GetOwner();
     std::ostringstream out;
+    /*
     out << "|c" << color << "|Hitem:" << proto->ItemId << ":" << item->GetEnchantmentId(PERM_ENCHANTMENT_SLOT) << ":"
         << item->GetEnchantmentId(SOCK_ENCHANTMENT_SLOT) << ":" << item->GetEnchantmentId(SOCK_ENCHANTMENT_SLOT_2)
         << ":" << item->GetEnchantmentId(SOCK_ENCHANTMENT_SLOT_3) << ":0:" << item->GetItemRandomPropertyId() << ":"
         << item->GetItemSuffixFactor() << ":" << static_cast<uint32>(owner ? owner->GetLevel() : 0) << "|h["
         << GetItemName(proto, item->GetItemRandomPropertyId()) << "]|h|r";
+    */
+    out << "|c" << color
+        << "|Hitem:" << proto->ItemId
+        << ":" << item->GetEnchantmentId(PERM_ENCHANTMENT_SLOT)
+        << ":" << item->GetItemRandomPropertyId()
+        << ":" << item->GetGUIDLow()
+        << "|h[" << GetItemName(proto, item->GetItemRandomPropertyId()) << "]|h|r";
+    /* for 1.14 client
+    out << "|c" << color
+        << "|Hitem:" << proto->ItemId
+        << ":" << item->GetEnchantmentId(PERM_ENCHANTMENT_SLOT)
+        << ":0:0:0:0"
+        << ":" << item->GetItemRandomPropertyId()
+        << ":" << item->GetGUIDLow()
+        << "|h[" << GetItemName(proto, item->GetItemRandomPropertyId()) << "]|h|r";
+    */
 
     if (count > 1)
         out << "x" << count;
@@ -713,8 +744,8 @@ std::string const ChatHelper::FormatItemQuality(uint32 quality)
             return "orange";
         case ITEM_QUALITY_ARTIFACT:
             return "artifact";
-        case ITEM_QUALITY_HEIRLOOM:
-            return "heirloom";
+        // case ITEM_QUALITY_HEIRLOOM:
+        //     return "heirloom";
         default:
             return "unknown";
     }
@@ -803,7 +834,7 @@ std::string const ChatHelper::FormatRace(uint8 race)
         // English like the races map; DBCs from another locale leave enUS empty.
         char const* name = entry->name[LOCALE_enUS];
         if (!name || !*name)
-            name = entry->name[sWorld->GetDefaultDbcLocale()];
+            name = entry->name[sWorld.GetDefaultDbcLocale()];
         if (name && *name)
             return name;
     }

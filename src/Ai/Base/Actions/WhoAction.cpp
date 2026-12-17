@@ -43,9 +43,9 @@ bool WhoAction::Execute(Event event)
 
     if (!out.str().empty())
     {
-        if (AreaTableEntry const* areaEntry = sAreaTableStore.LookupEntry(bot->GetAreaId()))
+        if (AreaTableEntry const* areaEntry = sAreaTableStore.LookupEntry<AreaEntry>(bot->GetAreaId()))
         {
-            out << ", (|cffb04040" << areaEntry->area_name[0] << "|r)";
+            out << ", (|cffb04040" << areaEntry->Name << "|r)";
         }
     }
 
@@ -99,7 +99,7 @@ std::string const WhoAction::QuerySkill(std::string const text)
         link = chat->FormatSkill(skill);
 
     uint16 value = bot->GetSkillValue(skill);
-    uint16 maxSkill = bot->GetMaxSkillValue(skill);
+    uint16 maxSkill = bot->GetSkillMaxPure(skill);
     out << link << " |h|cff00ff00" << value << "|h|cffffffff/"
         << "|h|cff00ff00" << maxSkill << "|h|cffffffff ";
 

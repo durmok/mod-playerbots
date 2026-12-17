@@ -7,9 +7,11 @@
 #ifndef PLAYERBOTS_PLAYERBOTOPERATIONS_H
 #define PLAYERBOTS_PLAYERBOTOPERATIONS_H
 
-#include "ArenaTeamMgr.h"
+// #include "ArenaTeamMgr.h"
+#include "BattlePlayerbotMgr.h"
 #include "Group.h"
-#include "GroupMgr.h"
+// #include "GroupMgr.h"
+#include "Guild.h"
 #include "GuildMgr.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
@@ -23,7 +25,7 @@
 #include "RandomPlayerbotMgr.h"
 #include "UseMeetingStoneAction.h"
 #include "WorldSession.h"
-#include "WorldSessionMgr.h"
+// #include "WorldSessionMgr.h"
 
 // Group invite operation
 class GroupInviteOperation : public PlayerbotOperation
@@ -58,13 +60,13 @@ public:
         if (!group)
         {
             group = new Group;
-            if (!group->Create(bot))
+            if (!group->Create(bot->GetObjectGuid(), bot->GetName()))
             {
                 delete group;
                 LOG_ERROR("playerbots", "GroupInviteOperation: Failed to create group for bot {}", bot->GetName());
                 return false;
             }
-            sGroupMgr->AddGroup(group);
+            sObjectMgr.AddGroup(group);
             LOG_DEBUG("playerbots", "GroupInviteOperation: Created new group for bot {}", bot->GetName());
         }
 
@@ -76,7 +78,7 @@ public:
         }
 
         // Add member to group
-        if (group->AddMember(target))
+        if (group->AddMember(target->GetObjectGuid(), target->GetName()))
         {
             LOG_DEBUG("playerbots", "GroupInviteOperation: Successfully added {} to group", target->GetName());
             if (sPlayerbotAIConfig.SummonWhenGroup && target->GetDistance(bot) > sPlayerbotAIConfig.SightDistance)
@@ -140,13 +142,13 @@ public:
             return false;
         }
 
-        if (!group->IsMember(target->GetGUID()))
+        if (!group->IsMember(target->GetObjectGuid()))
         {
             LOG_DEBUG("playerbots", "GroupRemoveMemberOperation: Target is not in bot's group");
             return false;
         }
 
-        group->RemoveMember(target->GetGUID());
+        group->RemoveMember(target->GetObjectGuid(), 0);
         LOG_DEBUG("playerbots", "GroupRemoveMemberOperation: Removed {} from group", target->GetName());
         return true;
     }
@@ -238,13 +240,13 @@ public:
             return false;
         }
 
-        if (!group->IsMember(newLeader->GetGUID()))
+        if (!group->IsMember(newLeader->GetObjectGuid()))
         {
             LOG_DEBUG("playerbots", "GroupSetLeaderOperation: New leader is not in the group");
             return false;
         }
 
-        group->ChangeLeader(newLeader->GetGUID());
+        group->ChangeLeader(newLeader->GetObjectGuid());
         group->SendUpdate();
         LOG_DEBUG("playerbots", "GroupSetLeaderOperation: Changed leader to {}", newLeader->GetName());
         return true;
@@ -268,6 +270,7 @@ private:
     ObjectGuid m_newLeaderGuid;
 };
 
+#ifdef false
 // Form arena group
 class ArenaGroupFormationOperation : public PlayerbotOperation
 {
@@ -298,7 +301,7 @@ public:
             Group* memberGroup = member->GetGroup();
             if (memberGroup)
             {
-                memberGroup->RemoveMember(memberGuid);
+                memberGroup->RemoveMember(memberGuid, 0);
                 LOG_DEBUG("playerbots", "ArenaGroupFormationOperation: Removed {} from their existing group",
                          member->GetName());
             }
@@ -314,7 +317,7 @@ public:
 
         // Step 3: Create new group with leader
         Group* newGroup = new Group();
-        if (!newGroup->Create(leader))
+        if (!newGroup->Create(leader->GetObjectGuid(), leader->GetName()))
         {
             delete newGroup;
             LOG_ERROR("playerbots", "ArenaGroupFormationOperation: Failed to create arena group for leader {}",
@@ -322,7 +325,7 @@ public:
             return false;
         }
 
-        sGroupMgr->AddGroup(newGroup);
+        sObjectMgr->AddGroup(newGroup);
         LOG_DEBUG("playerbots", "ArenaGroupFormationOperation: Created new arena group with leader {}",
                  leader->GetName());
 
@@ -334,7 +337,7 @@ public:
             if (!member)
             {
                 LOG_DEBUG("playerbots", "ArenaGroupFormationOperation: Member {} not found, skipping",
-                         memberGuid.ToString());
+                         memberGuid.ToString().c_str());
                 continue;
             }
 
@@ -345,7 +348,7 @@ public:
                 continue;
             }
 
-            if (newGroup->AddMember(member))
+            if (newGroup->AddMember(member->GetObjectGuid(), member->GetName()))
             {
                 addedMembers++;
                 LOG_DEBUG("playerbots", "ArenaGroupFormationOperation: Added {} to arena group",
@@ -414,6 +417,7 @@ private:
     uint32 m_arenaTeamId;
     std::string m_arenaTeamName;
 };
+#endif
 
 // Bot logout group cleanup operation
 class BotLogoutGroupCleanupOperation : public PlayerbotOperation
@@ -431,8 +435,8 @@ public:
         if (!botAI)
             return false;
 
-        Group* group = bot->GetGroup();
-        if (group && !bot->InBattleground() && !bot->InBattlegroundQueue() && IsRealPlayer(botAI->GetMaster()))
+        // Group* group = bot->GetGroup();
+        if (!bot->InBattleground() && !bot->InBattlegroundQueue() && IsRealPlayer(botAI->GetMaster()))
             PlayerbotRepository::instance().Save(botAI);
 
         return true;
@@ -498,10 +502,15 @@ public:
         if (!bot)
             return false;
 
+
         PlayerbotHolder* holder = &RandomPlayerbotMgr::instance();
+
+        if (sRandomPlayerbotMgr.IsBattleBot(bot))
+            holder = &sBattlePlayerbotMgr;
+
         if (m_masterAccountId)
         {
-            WorldSession* masterSession = sWorldSessionMgr->FindSession(m_masterAccountId);
+            WorldSession* masterSession = sWorld.FindSession(m_masterAccountId);
             Player* masterPlayer = masterSession ? masterSession->GetPlayer() : nullptr;
             if (masterPlayer)
                 holder = PlayerbotsMgr::instance().GetPlayerbotMgr(masterPlayer);
@@ -525,6 +534,7 @@ private:
     uint32 m_masterAccountId = 0;
 };
 
+#ifdef false
 class ArenaTeamAssignOperation : public PlayerbotOperation
 {
 public:
@@ -586,6 +596,7 @@ private:
     uint32 m_arenaTeamId;
     ObjectGuid m_botGuid;
 };
+#endif
 
 // Turn in a guild petition: the core creates the guild inside the handler and the
 // follow-up (emblem, invite rank, starter money) depends on it, so both run together
@@ -605,8 +616,8 @@ public:
         if (!bot || !bot->GetSession() || bot->GetGuildId())
             return false;
 
-        WorldPacket data(CMSG_TURN_IN_PETITION, 8);
-        data << m_petitionItemGuid;
+        WorldPackets::Petition::TurnInPetition data;
+        data.itemGuid = m_petitionItemGuid;
         bot->GetSession()->HandleTurnInPetitionOpcode(data);
 
         if (!bot->GetGuildId())
@@ -620,14 +631,16 @@ public:
             bot->ModifyMoney(int32(REQUIRED - have)); // add only the missing amount to bot to reach 10g
         }
 
-        Guild* guild = sGuildMgr->GetGuildById(bot->GetGuildId());
+        Guild* guild = sGuildMgr.GetGuildById(bot->GetGuildId());
         if (!guild)
             return false;
 
-        guild->HandleSetEmblem(m_emblem); // official core handling
+        // guild->HandleSetEmblem(m_emblem); // official core handling
+        guild->SetEmblem(m_emblem.GetStyle(), m_emblem.GetColor(), m_emblem.GetBorderStyle(), m_emblem.GetBorderColor(), m_emblem.GetBackgroundColor());
 
         // LANG_GUILD_VETERAN -> can invite
-        guild->HandleSetRankInfo(2, {}, GR_RIGHT_GCHATLISTEN | GR_RIGHT_GCHATSPEAK | GR_RIGHT_INVITE);
+        // guild->HandleSetRankInfo(2, {}, GR_RIGHT_GCHATLISTEN | GR_RIGHT_GCHATSPEAK | GR_RIGHT_INVITE);
+        guild->SetRankRights(2, GR_RIGHT_GCHATLISTEN | GR_RIGHT_GCHATSPEAK | GR_RIGHT_INVITE);
         return true;
     }
 

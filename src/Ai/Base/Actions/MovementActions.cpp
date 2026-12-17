@@ -18,22 +18,24 @@
 #include "MovementGenerator.h"
 #include "ObjectDefines.h"
 #include "ObjectGuid.h"
-#include "PathGenerator.h"
+#include "PathFinder.h"
 #include "PlayerbotAI.h"
 #include "PlayerbotAIConfig.h"
 #include "PlayerbotRepository.h"
 #include "Playerbots.h"
-#include "Position.h"
+// #include "Position.h"
 #include "PositionValue.h"
 #include "Random.h"
 #include "ServerFacade.h"
 #include "SharedDefines.h"
-#include "SpellAuraEffects.h"
-#include "SpellInfo.h"
+#include "SpellAuras.h"
+#include "SpellEntry.h"
 #include "Timer.h"
 #include "Unit.h"
-#include "Vehicle.h"
+// #include "Vehicle.h"
+#include "WaitMoveCompleteValue.h"
 #include "WaypointMovementGenerator.h"
+#include "PointMovementGenerator.h"
 #include "G3D/Vector3.h"
 #include <algorithm>
 #include <cmath>
@@ -55,7 +57,7 @@ void MovementAction::CreateWp(Player* wpOwner, float x, float y, float z, float 
     // delay *= 0.25;
 
     Creature* wpCreature = wpOwner->SummonCreature(entry, x, y, z - 1, o, TEMPSUMMON_TIMED_DESPAWN, delay);
-    botAI->GetBot()->AddAura(246, wpCreature);
+    botAI->GetBot()->AddAura(246, 0, wpCreature);
 
     if (!important)
         wpCreature->SetObjectScale(0.5f);
@@ -119,7 +121,7 @@ bool MovementAction::MoveNear(WorldObject* target, float distance, MovementPrior
     return false;
 }
 
-bool MovementAction::MoveToLOS(WorldObject* target, bool ranged)
+bool MovementAction::MoveToLOS(WorldObject* target, MovementPriority priority, bool ranged)
 {
     if (!target)
         return false;
@@ -136,10 +138,13 @@ bool MovementAction::MoveToLOS(WorldObject* target, bool ranged)
         return false;
 
     if (!ranged)
-        return MoveTo((Unit*)target, target->GetCombatReach());
+        return MoveTo((Unit*)target, target->GetCombatReach(), priority);
 
     float dist = FLT_MAX;
     PositionInfo dest;
+
+    float ox, oy, oz;
+    target->GetLosCheckPosition(ox, oy, oz);
 
     if (!path.GetPath().empty())
     {
@@ -149,7 +154,9 @@ bool MovementAction::MoveToLOS(WorldObject* target, bool ranged)
                 CreateWp(bot, point.x, point.y, point.z, 0.0, 2334);
 
             float distPoint = target->GetDistance(point.x, point.y, point.z);
-            if (distPoint < dist && target->IsWithinLOS(point.x, point.y, point.z + bot->GetCollisionHeight()))
+            // if (distPoint < dist && target->IsWithinLOS(point.x, point.y, point.z + bot->GetCollisionHeight()))
+            // Improve: fix LOS check, always check from bot point of view
+            if (distPoint < dist && bot->GetMap()->isInLineOfSight(point.x, point.y, point.z + bot->GetCollisionHeight(), ox, oy, oz, true))
             {
                 dist = distPoint;
                 dest.Set(point.x, point.y, point.z, target->GetMapId());
@@ -161,7 +168,7 @@ bool MovementAction::MoveToLOS(WorldObject* target, bool ranged)
     }
 
     if (dest.isSet())
-        return MoveTo(dest.mapId, dest.x, dest.y, dest.z);
+        return MoveTo(dest.mapId, dest.x, dest.y, dest.z, false, false, false, true, priority);
     else
         botAI->TellError("All paths not in LOS");
 
@@ -189,6 +196,7 @@ bool MovementAction::MoveTo(uint32 mapId, float x, float y, float z, bool /*idle
     bool disableMoveSplinePath =
         sPlayerbotAIConfig.DisableMoveSplinePath >= 2 ||
         (sPlayerbotAIConfig.DisableMoveSplinePath == 1 && bot->InBattleground());
+    /*
     if (Vehicle* vehicle = bot->GetVehicle())
     {
         VehicleSeatEntry const* seat = vehicle->GetSeatForPassenger(bot);
@@ -213,7 +221,8 @@ bool MovementAction::MoveTo(uint32 mapId, float x, float y, float z, bool /*idle
             return true;
         }
     }
-    else if (exact_waypoint || disableMoveSplinePath || !generatePath)
+    */
+    if (exact_waypoint || disableMoveSplinePath || !generatePath)
     {
         float distance = bot->GetExactDist(x, y, z);
         if (distance > 0.01f)
@@ -241,7 +250,8 @@ bool MovementAction::MoveTo(uint32 mapId, float x, float y, float z, bool /*idle
         Movement::PointsArray path =
             SearchForBestPath(x, y, z, modifiedZ, sPlayerbotAIConfig.MaxMovementSearchTime, normal_only);
         if (modifiedZ == INVALID_HEIGHT)
-            return false;
+            // return false;
+            modifiedZ = z;
         float distance = bot->GetExactDist(x, y, modifiedZ);
         if (distance > 0.01f)
         {
@@ -442,7 +452,7 @@ bool MovementAction::MoveTo(uint32 mapId, float x, float y, float z, bool /*idle
     //             WorldPosition telePos;
     //             if (entry)
     //             {
-    //                 if (AreaTriggerTeleport const* at = sObjectMgr->GetAreaTriggerTeleport(entry))
+    //                 if (AreaTriggerTeleport const* at = sObjectMgr.GetAreaTriggerTeleport(entry))
     //                     telePos = WorldPosition(at->target_mapId, at->target_X, at->target_Y, at->target_Z,
     //                     at->target_Orientation);
     //             }
@@ -794,6 +804,9 @@ bool MovementAction::ReachCombatTo(Unit* target, float distance)
     if (!IsMovingAllowed(target))
         return false;
 
+    if (distance > sPlayerbotAIConfig.MeleeDistance && !bot->IsWithinLOSInMap(target))
+        return MoveToLOS(target, MovementPriority::MOVEMENT_COMBAT, true);
+
     float tx = target->GetPositionX();
     float ty = target->GetPositionY();
     float tz = target->GetPositionZ();
@@ -805,7 +818,7 @@ bool MovementAction::ReachCombatTo(Unit* target, float distance)
         deltaAngle -= 2.0f * M_PI;  // -PI..PI
     // if target is moving forward and moving far away, predict the position
     bool behind = fabs(deltaAngle) > M_PI_2;
-    if (target->HasUnitMovementFlag(MOVEMENTFLAG_FORWARD) && behind)
+    if (target->HasUnitMovementFlag(MOVEFLAG_FORWARD) && behind)
     {
         float predictDis = std::min(3.0f, target->GetObjectSize() * 2);
         tx += cos(target->GetOrientation()) * predictDis;
@@ -916,6 +929,18 @@ bool MovementAction::IsWaitingForLastMove(MovementPriority priority)
 
 bool MovementAction::IsMovingAllowed()
 {
+    if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == CHARGE_MOTION_TYPE)
+        return false;
+
+    // try fix too frequent MovePoint() raise strange client movement behavior
+    LastMovement& lm = AI_VALUE(LastMovement&, "last movement");
+    if (lm.msTime != 0 && getMSTime() - lm.msTime < 500)
+        return false;
+
+    WaitMoveComplete* wmc = AI_VALUE(WaitMoveComplete*, "wait move complete");
+    if (wmc->IsStarted(bot))
+        return false;
+
     return botAI->CanMove();
 }
 
@@ -931,18 +956,21 @@ void MovementAction::UpdateMovementState()
     {
         // state flags
         const auto master = botAI ? botAI->GetMaster() : nullptr;
-        const auto liquidState = bot->GetLiquidData().Status;
+        // const auto liquidState = bot->GetLiquidData().Status;
+        const auto liquidState = bot->GetLiquidStatus();
         const float gZ = bot->GetMapWaterOrGroundLevel(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
         const bool onGroundZ = bot->GetPositionZ() < gZ + 1.f;
         const bool wantsSwim = liquidState == LIQUID_MAP_IN_WATER || liquidState == LIQUID_MAP_UNDER_WATER;
-        const bool wantsFly = bot->HasIncreaseMountedFlightSpeedAura() || bot->HasFlyAura();
+        // const bool wantsFly = bot->HasIncreaseMountedFlightSpeedAura() || bot->HasFlyAura();
+        const bool wantsFly = false;
         const bool canWaterWalk = bot->HasWaterWalkAura();
-        const bool isMasterFlying = master ? master->HasUnitMovementFlag(MOVEMENTFLAG_FLYING) : true;
-        const bool isMasterSwimming = master ? master->HasUnitMovementFlag(MOVEMENTFLAG_SWIMMING) : true;
-        const bool isFlying = bot->HasUnitMovementFlag(MOVEMENTFLAG_FLYING);
-        const bool isSwimming = bot->HasUnitMovementFlag(MOVEMENTFLAG_SWIMMING);
-        const bool isWaterWalking = bot->HasUnitMovementFlag(MOVEMENTFLAG_WATERWALKING);
-        const bool hasGravityDisabled = bot->HasUnitMovementFlag(MOVEMENTFLAG_DISABLE_GRAVITY);
+        const bool isMasterFlying = master ? master->HasUnitMovementFlag(MOVEFLAG_FLYING) : true;
+        const bool isMasterSwimming = master ? master->HasUnitMovementFlag(MOVEFLAG_SWIMMING) : true;
+        const bool isFlying = bot->HasUnitMovementFlag(MOVEFLAG_FLYING);
+        const bool isSwimming = bot->HasUnitMovementFlag(MOVEFLAG_SWIMMING);
+        const bool isWaterWalking = bot->HasUnitMovementFlag(MOVEFLAG_WATERWALKING);
+        // const bool hasGravityDisabled = bot->HasUnitMovementFlag(MOVEMENTFLAG_DISABLE_GRAVITY);
+        const bool hasGravityDisabled = false;
         bool movementFlagsUpdated = false;
 
         // handle water (fragile logic do not alter without testing every detail, animation and transition)
@@ -951,12 +979,12 @@ void MovementAction::UpdateMovementState()
             if (canWaterWalk && !isMasterSwimming && !isWaterWalking)
             {
                 bot->SetSwim(false);
-                bot->AddUnitMovementFlag(MOVEMENTFLAG_WATERWALKING);
+                bot->AddUnitMovementFlag(MOVEFLAG_WATERWALKING);
                 movementFlagsUpdated = true;
             }
             else if ((!canWaterWalk || isMasterSwimming) && isWaterWalking)
             {
-                bot->RemoveUnitMovementFlag(MOVEMENTFLAG_WATERWALKING);
+                bot->RemoveUnitMovementFlag(MOVEFLAG_WATERWALKING);
                 if (wantsSwim)
                     bot->SetSwim(true);
                 movementFlagsUpdated = true;
@@ -972,30 +1000,30 @@ void MovementAction::UpdateMovementState()
         if (liquidState == LIQUID_MAP_NO_WATER && (isSwimming || isWaterWalking))
         {
             bot->SetSwim(false);
-            bot->RemoveUnitMovementFlag(MOVEMENTFLAG_WATERWALKING);
+            bot->RemoveUnitMovementFlag(MOVEFLAG_WATERWALKING);
             movementFlagsUpdated = true;
         }
 
         // handle flying
         if (wantsFly && !isFlying && isMasterFlying)
         {
-            bot->AddUnitMovementFlag(MOVEMENTFLAG_CAN_FLY);
-            bot->AddUnitMovementFlag(MOVEMENTFLAG_DISABLE_GRAVITY);
-            bot->AddUnitMovementFlag(MOVEMENTFLAG_FLYING);
+            // bot->AddUnitMovementFlag(MOVEMENTFLAG_CAN_FLY);
+            // bot->AddUnitMovementFlag(MOVEMENTFLAG_DISABLE_GRAVITY);
+            bot->AddUnitMovementFlag(MOVEFLAG_FLYING);
             movementFlagsUpdated = true;
         }
         else if (!wantsFly && !isWaterWalking && (isFlying || hasGravityDisabled))
         {
-            bot->RemoveUnitMovementFlag(MOVEMENTFLAG_CAN_FLY);
-            bot->RemoveUnitMovementFlag(MOVEMENTFLAG_DISABLE_GRAVITY);
-            bot->RemoveUnitMovementFlag(MOVEMENTFLAG_FLYING);
+            // bot->RemoveUnitMovementFlag(MOVEMENTFLAG_CAN_FLY);
+            // bot->RemoveUnitMovementFlag(MOVEMENTFLAG_DISABLE_GRAVITY);
+            bot->RemoveUnitMovementFlag(MOVEFLAG_FLYING);
             movementFlagsUpdated = true;
         }
         else if (!isMasterFlying && isFlying && onGroundZ)
         {
-            bot->RemoveUnitMovementFlag(MOVEMENTFLAG_CAN_FLY);
-            bot->RemoveUnitMovementFlag(MOVEMENTFLAG_DISABLE_GRAVITY);
-            bot->RemoveUnitMovementFlag(MOVEMENTFLAG_FLYING);
+            // bot->RemoveUnitMovementFlag(MOVEMENTFLAG_CAN_FLY);
+            // bot->RemoveUnitMovementFlag(MOVEMENTFLAG_DISABLE_GRAVITY);
+            bot->RemoveUnitMovementFlag(MOVEFLAG_FLYING);
             movementFlagsUpdated = true;
         }
 
@@ -1153,7 +1181,7 @@ bool MovementAction::Follow(Unit* target, float distance, float angle)
     */
 
     // Move to target corpse if alive.
-    if (!target->IsAlive() && bot->IsAlive() && target->GetGUID().IsPlayer())
+    if (!target->IsAlive() && bot->IsAlive() && target->GetObjectGuid().IsPlayer())
     {
         Player* pTarget = (Player*)target;
 
@@ -1172,7 +1200,7 @@ bool MovementAction::Follow(Unit* target, float distance, float angle)
     if (ServerFacade::instance().IsDistanceGreaterOrEqualThan(ServerFacade::instance().GetDistance2d(bot, target),
                                                     sPlayerbotAIConfig.SightDistance))
     {
-        if (target->GetGUID().IsPlayer())
+        if (target->GetObjectGuid().IsPlayer())
         {
             Player* pTarget = (Player*)target;
 
@@ -1240,13 +1268,13 @@ bool MovementAction::Follow(Unit* target, float distance, float angle)
 
     bot->CastStop();
 
-    // AI_VALUE(LastMovement&, "last movement").Set(target);
+    AI_VALUE(LastMovement&, "last movement").Set(target);
     ClearIdleState();
 
     if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
     {
         Unit* currentTarget = ServerFacade::instance().GetChaseTarget(bot);
-        if (currentTarget && currentTarget->GetGUID() == target->GetGUID())
+        if (currentTarget && currentTarget->GetObjectGuid() == target->GetObjectGuid())
             return false;
     }
 
@@ -1264,6 +1292,7 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance)
         return false;
     }
 
+    /*
     if (Vehicle* vehicle = bot->GetVehicle())
     {
         VehicleSeatEntry const* seat = vehicle->GetSeatForPassenger(bot);
@@ -1274,6 +1303,7 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance)
         vehicle->GetBase()->GetMotionMaster()->MoveChase((Unit*)obj, 30.0f);
         return true;
     }
+    */
 
     UpdateMovementState();
 
@@ -1297,10 +1327,12 @@ float MovementAction::MoveDelay(float distance, bool backwards)
     {
         speed = backwards ? bot->GetSpeed(MOVE_SWIM_BACK) : bot->GetSpeed(MOVE_SWIM);
     }
+    /*
     else if (bot->IsFlying())
     {
         speed = backwards ? bot->GetSpeed(MOVE_FLIGHT_BACK) : bot->GetSpeed(MOVE_FLIGHT);
     }
+    */
     else
     {
         speed = backwards ? bot->GetSpeed(MOVE_RUN_BACK) : bot->GetSpeed(MOVE_RUN);
@@ -1520,47 +1552,20 @@ bool MovementAction::MoveAway(Unit* target, float distance, bool backwards)
     float init_angle = target->GetAngle(bot);
     for (float delta = 0; delta <= M_PI / 2; delta += M_PI / 8)
     {
-        float angle = init_angle + delta;
-        float dx = bot->GetPositionX() + cos(angle) * distance;
-        float dy = bot->GetPositionY() + sin(angle) * distance;
-        float dz = bot->GetPositionZ();
-        bool exact = true;
-        if (!bot->GetMap()->CheckCollisionAndGetValidCoords(bot, bot->GetPositionX(), bot->GetPositionY(),
-                                                            bot->GetPositionZ(), dx, dy, dz))
+        for (int8 leftRight: {1, -1})
         {
-            // disable prediction if position is invalid
-            dx = bot->GetPositionX() + cos(angle) * distance;
-            dy = bot->GetPositionY() + sin(angle) * distance;
-            dz = bot->GetPositionZ();
-            exact = false;
-        }
-        if (MoveTo(target->GetMapId(), dx, dy, dz, false, false, true, exact, MovementPriority::MOVEMENT_COMBAT, false,
-                   backwards))
-        {
-            return true;
-        }
-        if (delta == 0)
-        {
-            continue;
-        }
-        exact = true;
-        angle = init_angle - delta;
-        dx = bot->GetPositionX() + cos(angle) * distance;
-        dy = bot->GetPositionY() + sin(angle) * distance;
-        dz = bot->GetPositionZ();
-        if (!bot->GetMap()->CheckCollisionAndGetValidCoords(bot, bot->GetPositionX(), bot->GetPositionY(),
-                                                            bot->GetPositionZ(), dx, dy, dz))
-        {
-            // disable prediction if position is invalid
-            dx = bot->GetPositionX() + cos(angle) * distance;
-            dy = bot->GetPositionY() + sin(angle) * distance;
-            dz = bot->GetPositionZ();
-            exact = false;
-        }
-        if (MoveTo(target->GetMapId(), dx, dy, dz, false, false, true, exact, MovementPriority::MOVEMENT_COMBAT, false,
-                   backwards))
-        {
-            return true;
+            float angle = init_angle + (delta * leftRight);
+            float dx = bot->GetPositionX() + cos(angle) * distance;
+            float dy = bot->GetPositionY() + sin(angle) * distance;
+            float dz = bot->GetPositionZ();
+            bool exact = true;
+            if (!bot->GetMap()->CheckCollisionAndGetValidCoords(bot, bot->GetPositionX(), bot->GetPositionY(),
+                                                                bot->GetPositionZ(), dx, dy, dz))
+                continue;
+
+            if (MoveTo(target->GetMapId(), dx, dy, dz, false, false, true, exact, MovementPriority::MOVEMENT_COMBAT, false,
+                    backwards))
+                return true;
         }
     }
     return false;
@@ -1645,18 +1650,18 @@ bool MovementAction::GetRandomPointInCone(Position const& origin, float orientat
             continue;
 
         if (!bot->GetMap()->isInLineOfSight(originX, originY, originZ + eyeHeight, x, y, z + eyeHeight,
-                                            bot->GetPhaseMask(), LINEOFSIGHT_ALL_CHECKS,
-                                            VMAP::ModelIgnoreFlags::Nothing))
+                                            true,
+                                            false))
             continue;
 
         PathGenerator path(bot);
         path.CalculatePath(originX, originY, originZ, x, y, z, false);
         PathType const type = path.GetPathType();
         if (!(type & PATHFIND_NORMAL) ||
-            (type & (PATHFIND_NOT_USING_PATH | PATHFIND_NOPATH | PATHFIND_SHORT | PATHFIND_INCOMPLETE)))
+            (type & (PATHFIND_NOT_USING_PATH | PATHFIND_NOPATH | PATHFIND_SHORTCUT | PATHFIND_INCOMPLETE)))
             continue;
 
-        G3D::Vector3 const& end = path.GetActualEndPosition();
+        G3D::Vector3 const& end = path.getActualEndPosition();
         if (std::hypot(end.x - x, end.y - y, end.z - z) > maxEndOffset)
             continue;
 
@@ -1816,14 +1821,26 @@ void MovementAction::DoMovePoint(Unit* unit, float x, float y, float z, bool gen
     if (!mm)
         return;
 
+    // try to fix strange client movement behavior after too frequent MovePoint
+    if (PointMovementGenerator<Player>* mg = dynamic_cast<PointMovementGenerator<Player>*>(mm->top()))
+    {
+        float lx, ly, lz;
+        mg->GetDestination(lx, ly, lz);
+        if (Position(lx, ly, lz).IsInDist(x, y, z, 0.1f))
+            return;
+    }
+
+    /*
     // bot water collision correction
-    if (unit->HasUnitMovementFlag(MOVEMENTFLAG_WATERWALKING) && unit->HasWaterWalkAura())
+    if (unit->HasUnitMovementFlag(MOVEFLAG_WATERWALKING) && unit->HasWaterWalkAura())
     {
         float gZ = unit->GetMapWaterOrGroundLevel(unit->GetPositionX(), unit->GetPositionY(), unit->GetPositionZ());
         unit->UpdatePosition(unit->GetPositionX(), unit->GetPositionY(), gZ, false);
     }
+    */
 
     mm->Clear();
+    #ifdef false
     if (backwards)
     {
         mm->MovePointBackwards(
@@ -1844,6 +1861,16 @@ void MovementAction::DoMovePoint(Unit* unit, float x, float y, float z, bool gen
             /*generatePath*/ generatePath,  // true => terrain path (2d mmap); false => straight spline (3d vmap)
             /*forceDestination*/ false);
     }
+    #endif
+
+    uint32 options = MOVE_RUN_MODE;
+    if (generatePath)
+        options |= MOVE_PATHFINDING | MOVE_EXCLUDE_STEEP_SLOPES;
+
+    mm->MovePoint(
+        /*id*/ 0,
+        /*coords*/ x, y, z,
+        /*forcedMovement*/ options);
 }
 
 bool FleeAction::Execute(Event /*event*/)
@@ -1918,17 +1945,19 @@ void PruneFleeInfo(std::list<FleeInfo>& infoList)
 
 bool AvoidAoeAction::AvoidAuraWithDynamicObj()
 {
-    Aura* aura = AI_VALUE(Aura*, "area debuff");
+    Aura* auraEff = AI_VALUE(Aura*, "area debuff");
+    SpellAuraHolder* aura = auraEff->GetHolder();
     if (!aura || aura->IsRemoved() || aura->IsExpired())
     {
         return false;
     }
-    if (!aura->GetOwner() || !aura->GetOwner()->IsInWorld())
+    if (!aura->GetCaster() || !aura->GetCaster()->IsInWorld())
     {
         return false;
     }
     // Crash fix: maybe change owner due to check interval
-    if (aura->GetType() != DYNOBJ_AURA_TYPE)
+    // if (aura->GetType() != DYNOBJ_AURA_TYPE)
+    if (!auraEff->IsPersistent())
     {
         return false;
     }
@@ -1941,7 +1970,7 @@ bool AvoidAoeAction::AvoidAuraWithDynamicObj()
         sPlayerbotAIConfig.AoeAvoidSpellWhitelist.end())
         return false;
 
-    DynamicObject* dynOwner = aura->GetDynobjOwner();
+    DynamicObject* dynOwner = static_cast<PersistentAreaAura*>(auraEff)->GetDynObject();
     if (!dynOwner || !dynOwner->IsInWorld())
     {
         return false;
@@ -2001,7 +2030,8 @@ bool AvoidAoeAction::AvoidGameObjectWithDamage()
             continue;
         }
         // 0 trap with no despawn after cast. 1 trap despawns after cast. 2 bomb casts on spawn.
-        if (goInfo->trap.type != 0)
+        // if (goInfo->trap.type != 0)
+        if (goInfo->trap.charges != 0)
             continue;
 
         uint32 spellId = goInfo->trap.spellId;
@@ -2014,13 +2044,14 @@ bool AvoidAoeAction::AvoidGameObjectWithDamage()
             sPlayerbotAIConfig.AoeAvoidSpellWhitelist.end())
             continue;
 
-        SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId);
+        SpellInfo const* spellInfo = sSpellMgr.GetSpellInfo(spellId);
         if (!spellInfo || spellInfo->IsPositive())
         {
             continue;
         }
 
-        float radius = (float)goInfo->trap.diameter / 2 + go->GetCombatReach();
+        // float radius = (float)goInfo->trap.diameter / 2 + go->GetCombatReach();
+        float radius = (float)goInfo->trap.radius + go->GetCombatReach();
         if (!radius || radius > sPlayerbotAIConfig.MaxAoeAvoidRadius)
             continue;
 
@@ -2067,9 +2098,11 @@ bool AvoidAoeAction::AvoidUnitWithDamageAura()
         }
         Unit::AuraEffectList const& aurasPeriodicTriggerSpell =
             unit->GetAuraEffectsByType(SPELL_AURA_PERIODIC_TRIGGER_SPELL);
+        /*
         Unit::AuraEffectList const& aurasPeriodicTriggerWithValueSpell =
             unit->GetAuraEffectsByType(SPELL_AURA_PERIODIC_TRIGGER_SPELL_WITH_VALUE);
-        for (Unit::AuraEffectList const& list : {aurasPeriodicTriggerSpell, aurasPeriodicTriggerWithValueSpell})
+        */
+        for (Unit::AuraEffectList const& list : {aurasPeriodicTriggerSpell, /*aurasPeriodicTriggerWithValueSpell*/})
         {
             for (auto i = list.begin(); i != list.end(); ++i)
             {
@@ -2078,7 +2111,7 @@ bool AvoidAoeAction::AvoidUnitWithDamageAura()
                 if (!spellInfo)
                     continue;
                 SpellInfo const* triggerSpellInfo =
-                    sSpellMgr->GetSpellInfo(spellInfo->Effects[aurEff->GetEffIndex()].TriggerSpell);
+                    sSpellMgr.GetSpellInfo(spellInfo->EffectTriggerSpell[aurEff->GetEffIndex()]);
                 if (!triggerSpellInfo)
                     continue;
                 if (sPlayerbotAIConfig.AoeAvoidSpellWhitelist.find(triggerSpellInfo->Id) !=
@@ -2086,9 +2119,9 @@ bool AvoidAoeAction::AvoidUnitWithDamageAura()
                     return false;
                 for (int j = 0; j < MAX_SPELL_EFFECTS; j++)
                 {
-                    if (triggerSpellInfo->Effects[j].Effect == SPELL_EFFECT_SCHOOL_DAMAGE)
+                    if (triggerSpellInfo->Effect[j] == SPELL_EFFECT_SCHOOL_DAMAGE)
                     {
-                        float radius = triggerSpellInfo->Effects[j].CalcRadius();
+                        float radius = triggerSpellInfo->GetEffect(j).CalcRadius();
                         if (bot->GetDistance(unit) > radius)
                         {
                             break;
@@ -2135,12 +2168,12 @@ Position MovementAction::BestPositionForMeleeToFlee(Position pos, float radius)
         if (isTanking)
         {
             possibleAngles.push_back({angle + (float)M_PI, false});
-            possibleAngles.push_back({bot->GetAngle(&pos) - (float)M_PI, false});
+            possibleAngles.push_back({bot->GetPosition().GetAngle(&pos) - (float)M_PI, false});
         }
     }
     else
     {
-        float angleTo = bot->GetAngle(&pos) - (float)M_PI;
+        float angleTo = bot->GetPosition().GetAngle(&pos) - (float)M_PI;
         possibleAngles.push_back({angleTo, false});
     }
     float farestDis = 0.0f;
@@ -2165,7 +2198,7 @@ Position MovementAction::BestPositionForMeleeToFlee(Position pos, float radius)
         }
         Position fleePos{dx, dy, dz};
         if (strict && currentTarget &&
-            fleePos.GetExactDist(currentTarget) - currentTarget->GetCombatReach() >
+            fleePos.GetExactDist(currentTarget->GetPosition()) - currentTarget->GetCombatReach() >
                 sPlayerbotAIConfig.TooCloseDistance &&
             bot->IsWithinMeleeRange(currentTarget))
         {
@@ -2189,7 +2222,7 @@ Position MovementAction::BestPositionForRangedToFlee(Position pos, float radius)
     Unit* currentTarget = AI_VALUE(Unit*, "current target");
     std::vector<CheckAngle> possibleAngles;
     float angleToTarget = 0.0f;
-    float angleFleeFromCenter = bot->GetAngle(&pos) - (float)M_PI;
+    float angleFleeFromCenter = bot->GetPosition().GetAngle(&pos) - (float)M_PI;
     if (currentTarget)
     {
         // Normally, move to left or right is the best position
@@ -2228,12 +2261,12 @@ Position MovementAction::BestPositionForRangedToFlee(Position pos, float radius)
         }
         Position fleePos{dx, dy, dz};
         if (strict && currentTarget &&
-            fleePos.GetExactDist(currentTarget) - currentTarget->GetCombatReach() > sPlayerbotAIConfig.SpellDistance)
+            fleePos.GetExactDist(currentTarget->GetPosition()) - currentTarget->GetCombatReach() > sPlayerbotAIConfig.SpellDistance)
         {
             continue;
         }
         if (strict && currentTarget &&
-            fleePos.GetExactDist(currentTarget) - currentTarget->GetCombatReach() <
+            fleePos.GetExactDist(currentTarget->GetPosition()) - currentTarget->GetCombatReach() <
                 (sPlayerbotAIConfig.TooCloseDistance))
         {
             continue;
@@ -2300,7 +2333,7 @@ bool MovementAction::StepOutOfArea(Position const& centre, float radius, std::ve
                           (target->GetVictim() == bot && !target->isFrozen() && !target->HasRootAura()));
     // On the centre every spot is the same walk; start away from the target instead of at angle 0.
     float const base =
-        target && centre.GetExactDist2d(bot) < 0.5f ? target->GetAngle(bot) : centre.GetAngle(bot);
+        target && centre.GetExactDist2d(bot->GetPosition()) < 0.5f ? target->GetAngle(bot) : centre.GetAngle(&bot->GetPosition());
 
     auto const fits = [&](Position const& spot)
     {
@@ -2319,12 +2352,12 @@ bool MovementAction::StepOutOfArea(Position const& centre, float radius, std::ve
             if (turn > float(M_PI) / 2 + 0.01f)
                 return false;
             // The tank also steps no closer to its target, which follows it; other melee stay in reach.
-            return tanking ? spot.GetExactDist2d(target) >= bot->GetExactDist2d(target)
-                           : spot.GetExactDist(target) <= bot->GetMeleeRange(target);
+            return tanking ? spot.GetExactDist2d(target->GetPosition()) >= bot->GetExactDist2d(target)
+                           : spot.GetExactDist(target->GetPosition()) <= bot->GetMeleeRange(target);
         }
         if (target)
         {
-            float const reach = spot.GetExactDist(target) - target->GetCombatReach();
+            float const reach = spot.GetExactDist(target->GetPosition()) - target->GetCombatReach();
             return reach <= sPlayerbotAIConfig.SpellDistance && reach >= sPlayerbotAIConfig.TooCloseDistance;
         }
         return true;
@@ -2395,6 +2428,9 @@ bool CombatFormationMoveAction::isUseful()
         return false;
 
     if (bot->GetCurrentSpell(CURRENT_CHANNELED_SPELL) != nullptr)
+        return false;
+
+    if (bot->IsMoving())
         return false;
 
     return true;
@@ -2566,6 +2602,7 @@ bool TankFaceAction::Execute(Event /*event*/)
     // if dist < bot->GetMeleeRange(target) / 2, target will move backward
     float dist = std::max(bot->GetExactDist(target), bot->GetMeleeRange(target) / 2) - bot->GetCombatReach() -
                  target->GetCombatReach();
+    dist = std::max(dist, 0.0f);// try fix negative distance2d derive NaN ObjectPosSelector.m_anglestep and crash at TerrainInfo::GetGrid()
     std::vector<Position> availablePos;
     float x, y, z;
     target->GetNearPoint(bot, x, y, z, 0.0f, dist, goodAngle1);
@@ -2575,7 +2612,7 @@ bool TankFaceAction::Execute(Event /*event*/)
         /// @todo: movement control now is a mess, prepare to rewrite
         std::list<FleeInfo>& infoList = AI_VALUE(std::list<FleeInfo>&, "recently flee info");
         Position pos(x, y, z);
-        float angle = bot->GetAngle(&pos);
+        float angle = bot->GetPosition().GetAngle(&pos);
         if (CheckLastFlee(angle, infoList))
         {
             availablePos.push_back(Position(x, y, z));
@@ -2587,7 +2624,7 @@ bool TankFaceAction::Execute(Event /*event*/)
     {
         std::list<FleeInfo>& infoList = AI_VALUE(std::list<FleeInfo>&, "recently flee info");
         Position pos(x, y, z);
-        float angle = bot->GetAngle(&pos);
+        float angle = bot->GetPosition().GetAngle(&pos);
         if (CheckLastFlee(angle, infoList))
         {
             availablePos.push_back(Position(x, y, z));
@@ -2855,6 +2892,7 @@ bool SetBehindTargetAction::Execute(Event /*event*/)
 
     float dist = std::max(bot->GetExactDist(target), bot->GetMeleeRange(target) / 2) - bot->GetCombatReach() -
                  target->GetCombatReach();
+    dist = std::max(dist, 0.0f);// try fix negative distance2d derive NaN ObjectPosSelector.m_anglestep and crash at TerrainInfo::GetGrid()
     std::vector<Position> availablePos;
     float x, y, z;
     target->GetNearPoint(bot, x, y, z, 0.0f, dist, goodAngle1);
@@ -2864,7 +2902,7 @@ bool SetBehindTargetAction::Execute(Event /*event*/)
         /// @todo: movement control now is a mess, prepare to rewrite
         std::list<FleeInfo>& infoList = AI_VALUE(std::list<FleeInfo>&, "recently flee info");
         Position pos(x, y, z);
-        float angle = bot->GetAngle(&pos);
+        float angle = bot->GetPosition().GetAngle(&pos);
         if (CheckLastFlee(angle, infoList))
         {
             availablePos.push_back(Position(x, y, z));
@@ -2876,7 +2914,7 @@ bool SetBehindTargetAction::Execute(Event /*event*/)
     {
         std::list<FleeInfo>& infoList = AI_VALUE(std::list<FleeInfo>&, "recently flee info");
         Position pos(x, y, z);
-        float angle = bot->GetAngle(&pos);
+        float angle = bot->GetPosition().GetAngle(&pos);
         if (CheckLastFlee(angle, infoList))
         {
             availablePos.push_back(Position(x, y, z));
@@ -2924,7 +2962,7 @@ bool MoveRandomAction::Execute(Event /*event*/)
         if (!bot->GetMap()->CheckCollisionAndGetValidCoords(bot, bot->GetPositionX(), bot->GetPositionY(),
                                                             bot->GetPositionZ(), x, y, z))
             continue;
-        if (map->IsInWater(bot->GetPhaseMask(), x, y, z, bot->GetCollisionHeight()))
+        if (map->GetTerrain()->IsInWater( x, y, z))
             continue;
 
         bool moved = MoveTo(bot->GetMapId(), x, y, z, false, false, false, true);

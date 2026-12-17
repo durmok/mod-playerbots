@@ -70,7 +70,7 @@ public:
         creators["voidwalker"] = &WarlockPetStrategyFactoryInternal::voidwalker;
         creators["succubus"] = &WarlockPetStrategyFactoryInternal::succubus;
         creators["felhunter"] = &WarlockPetStrategyFactoryInternal::felhunter;
-        creators["felguard"] = &WarlockPetStrategyFactoryInternal::felguard;
+        // creators["felguard"] = &WarlockPetStrategyFactoryInternal::felguard;
     }
 
 private:

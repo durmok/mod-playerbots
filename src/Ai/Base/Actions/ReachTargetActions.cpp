@@ -27,6 +27,11 @@ bool ReachTargetAction::isUseful()
     }
     Unit* target = GetTarget();
     // float dis = distance + CONTACT_DISTANCE;
+
+    // Improve
+    if (target && bot->IsInMap(target) && !bot->IsWithinLOSInMap(target))
+        return true;
+
     return target &&
            !bot->IsWithinCombatRange(target, distance);  // ServerFacade::instance().IsDistanceGreaterThan(AI_VALUE2(float,
                                                          // "distance", GetTargetName()), distance);

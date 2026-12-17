@@ -11,7 +11,7 @@
 #include "Pet.h"
 #include "Player.h"
 #include "PlayerbotAI.h"
-#include "SpellInfo.h"
+#include "SpellEntry.h"
 #include "SpellMgr.h"
 #include <algorithm>
 
@@ -26,7 +26,7 @@ float MaxEffectRadius(SpellInfo const* spellInfo, float fallback)
 
     float radius = 0.0f;
     for (uint8 i = 0; i < MAX_SPELL_EFFECTS; ++i)
-        radius = std::max(radius, spellInfo->Effects[i].CalcRadius());
+        radius = std::max(radius, spellInfo->GetEffect(i).CalcRadius());
 
     return radius > 0.0f ? radius : fallback;
 }
@@ -40,19 +40,19 @@ bool IsRangedPet(Unit* minion)
 
 float NoxiousCloudRadius()
 {
-    return MaxEffectRadius(sSpellMgr->GetSpellInfo(SPELL_NOXIOUS_CLOUD), NOXIOUS_CLOUD_RADIUS_FALLBACK);
+    return MaxEffectRadius(sSpellMgr.GetSpellInfo(SPELL_NOXIOUS_CLOUD), NOXIOUS_CLOUD_RADIUS_FALLBACK);
 }
 
 float PoisonShockRadius()
 {
-    SpellInfo const* aura = sSpellMgr->GetSpellInfo(SPELL_POISON_SHOCK);
+    SpellInfo const* aura = sSpellMgr.GetSpellInfo(SPELL_POISON_SHOCK);
     if (!aura)
         return POISON_SHOCK_RADIUS_FALLBACK;
 
     for (uint8 i = 0; i < MAX_SPELL_EFFECTS; ++i)
     {
-        if (uint32 const triggered = aura->Effects[i].TriggerSpell)
-            return MaxEffectRadius(sSpellMgr->GetSpellInfo(triggered), POISON_SHOCK_RADIUS_FALLBACK);
+        if (uint32 const triggered = aura->EffectTriggerSpell[i])
+            return MaxEffectRadius(sSpellMgr.GetSpellInfo(triggered), POISON_SHOCK_RADIUS_FALLBACK);
     }
 
     return POISON_SHOCK_RADIUS_FALLBACK;
@@ -136,10 +136,18 @@ bool ShouldHoldPets(Player* bot, Unit* target, std::vector<Position> const& clou
     bool const targetInHazard = target && IsHazardTarget(target, clouds);
     // Also a pet or guardian standing in a cloud of its own accord: called back, it walks out. A pet that
     // casts from range can keep attacking a target in a hazard.
+    /*
     return std::any_of(bot->m_Controlled.begin(), bot->m_Controlled.end(), [&](Unit* minion)
                        {
                            return EncounterHelpers::IsControllableMinion(minion) &&
                                   ((targetInHazard && !IsRangedPet(minion)) || IsInNoxiousCloud(minion, clouds));
                        });
+    */
+    bool ret = false;
+    bot->CallForAllControlledUnits([&ret, targetInHazard, clouds](Unit* minion) {
+        ret = ret || EncounterHelpers::IsControllableMinion(minion) &&
+                                  ((targetInHazard && !IsRangedPet(minion)) || IsInNoxiousCloud(minion, clouds));
+    }, CONTROLLED_PET | CONTROLLED_MINIPET | CONTROLLED_GUARDIANS | CONTROLLED_CHARM | CONTROLLED_TOTEMS);
+    return ret;
 }
 }

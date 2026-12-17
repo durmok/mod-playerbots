@@ -7,29 +7,30 @@
 #ifndef PLAYERBOTS_DUNGEONSTRATEGYCONTEXT_H
 #define PLAYERBOTS_DUNGEONSTRATEGYCONTEXT_H
 
-#include "ACStrategy.h"
-#include "AKStrategy.h"
-#include "ANStrategy.h"
-#include "CoSStrategy.h"
-#include "DTKStrategy.h"
-#include "FoSStrategy.h"
-#include "GDStrategy.h"
-#include "HoLStrategy.h"
-#include "HoSStrategy.h"
+// #include "ACStrategy.h"
+// #include "AKStrategy.h"
+// #include "ANStrategy.h"
+// #include "CoSStrategy.h"
+// #include "DTKStrategy.h"
+// #include "FoSStrategy.h"
+// #include "GDStrategy.h"
+// #include "HoLStrategy.h"
+// #include "HoSStrategy.h"
 #include "MaraStrategy.h"
-#include "MechStrategy.h"
-#include "MgTStrategy.h"
-#include "NexStrategy.h"
-#include "OCStrategy.h"
-#include "PoSStrategy.h"
-#include "RampStrategy.h"
-#include "SethStrategy.h"
+// #include "MechStrategy.h"
+// #include "MgTStrategy.h"
+// #include "NexStrategy.h"
+// #include "OCStrategy.h"
+// #include "PoSStrategy.h"
+// #include "RampStrategy.h"
+// #include "SethStrategy.h"
+#include "ScarStrategy.h"
 #include "Strategy.h"
-#include "TOCStrategy.h"
-#include "UBStrategy.h"
-#include "UKStrategy.h"
-#include "UPStrategy.h"
-#include "VHStrategy.h"
+// #include "TOCStrategy.h"
+// #include "UBStrategy.h"
+// #include "UKStrategy.h"
+// #include "UPStrategy.h"
+// #include "VHStrategy.h"
 
 class DungeonStrategyContext : public NamedObjectContext<Strategy>
 {
@@ -38,7 +39,9 @@ public:
     {
         // Vanilla
         creators["maraudon"] = &DungeonStrategyContext::maraudon;       // Maraudon
+        creators["scar"] = &DungeonStrategyContext::scar;               // Scarlet Monastery
 
+        /*
         // Burning Crusade
         creators["tbc-ac"] = &DungeonStrategyContext::tbc_ac;           // Auchindoun: Auchenai Crypts
         creators["tbc-seth"] = &DungeonStrategyContext::tbc_seth;       // Auchindoun: Sethekk Halls
@@ -63,10 +66,13 @@ public:
         creators["wotlk-toc"] = &DungeonStrategyContext::wotlk_toc;     // Trial of the Champion
         creators["wotlk-pos"] = &DungeonStrategyContext::wotlk_pos;     // Pit of Saron
         creators["wotlk-fos"] = &DungeonStrategyContext::wotlk_fos;     // The Forge of Souls
+        */
     }
 
 private:
     static Strategy* maraudon(PlayerbotAI* botAI) { return new VanillaDungeonMaraudonStrategy(botAI); }
+    static Strategy* scar(PlayerbotAI* botAI) { return new VanillaDungeonScarStrategy(botAI); }
+    /*
     static Strategy* tbc_ac(PlayerbotAI* botAI) { return new TbcDungeonAuchenaiCryptsStrategy(botAI); }
     static Strategy* tbc_seth(PlayerbotAI* botAI) { return new TbcDungeonSethekkHallsStrategy(botAI); }
     static Strategy* tbc_mech(PlayerbotAI* botAI) { return new TbcDungeonMechanarStrategy(botAI); }
@@ -88,6 +94,7 @@ private:
     static Strategy* wotlk_fos(PlayerbotAI* botAI) { return new WotlkDungeonFoSStrategy(botAI); }
     static Strategy* wotlk_pos(PlayerbotAI* botAI) { return new WotlkDungeonPoSStrategy(botAI); }
     static Strategy* wotlk_toc(PlayerbotAI* botAI) { return new WotlkDungeonToCStrategy(botAI); }
+    */
 };
 
 #endif

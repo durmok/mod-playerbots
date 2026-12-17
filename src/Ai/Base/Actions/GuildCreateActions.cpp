@@ -5,7 +5,7 @@
  */
 
 #include "GuildCreateActions.h"
-#include "ArenaTeam.h"
+// #include "ArenaTeam.h"
 #include "BudgetValues.h"
 #include "Event.h"
 #include "GuildMgr.h"
@@ -15,6 +15,7 @@
 #include "RandomPlayerbotFactory.h"
 #include "ServerFacade.h"
 #include "SharedDefines.h"
+#include "Guild.h"
 
 bool BuyPetitionAction::Execute(Event /*event*/)
 {
@@ -30,9 +31,10 @@ bool BuyPetitionAction::Execute(Event /*event*/)
         if (guildName.empty())
             continue;
 
+        /*
         WorldPacket data(CMSG_PETITION_BUY);
 
-        data << pCreature->GetGUID();
+        data << pCreature->GetObjectGuid();
         data << uint32(0);
         data << uint64(0);
         data << guildName.c_str();
@@ -54,10 +56,15 @@ bool BuyPetitionAction::Execute(Event /*event*/)
 
         data << uint32(0);  // index
         data << uint32(0);
+        */
+
+        WorldPackets::Petition::PetitionBuy data;
+        data.guidNPC = pCreature->GetObjectGuid();
+        data.name = std::move(guildName);
 
         // The petition handlers are not map-thread safe; the session queue runs
         // them on the world thread.
-        bot->GetSession()->QueuePacket(new WorldPacket(data));
+        bot->GetSession()->QueuePacket(std::make_unique<WorldPackets::Petition::PetitionBuy>(data));
 
         return true;
     }
@@ -127,24 +134,29 @@ bool PetitionOfferAction::Execute(Event event)
     if (!player)
         return false;
 
+    /*
     WorldPacket data(CMSG_OFFER_PETITION);
 
     data << uint32(0);
-    data << petitions.front()->GetGUID();
+    data << petitions.front()->GetObjectGuid();
     data << guid;
+    */
+    WorldPackets::Petition::OfferPetition data;
+    data.itemGuid = petitions.front()->GetObjectGuid();
+    data.playerGuid = guid;
 
-    QueryResult result =
-        CharacterDatabase.Query("SELECT playerguid FROM petition_sign WHERE player_account = {} AND petitionguid = {}",
-                                player->GetSession()->GetAccountId(), petitions.front()->GetGUID().GetCounter());
+    QueryResult2 result =
+        CharacterDatabase2.Query("SELECT player_guid FROM petition_sign WHERE player_account = {} AND petition_guid = {}",
+                                player->GetSession()->GetAccountId(), petitions.front()->GetObjectGuid().GetCounter());
     if (result)
     {
         return false;
     }
 
-    bot->GetSession()->QueuePacket(new WorldPacket(data));
+    bot->GetSession()->QueuePacket(std::make_unique<WorldPackets::Petition::OfferPetition>(data));
 
-    result = CharacterDatabase.Query("SELECT playerguid FROM petition_sign WHERE petitionguid = {}",
-                                     petitions.front()->GetGUID().GetCounter());
+    result = CharacterDatabase2.Query("SELECT player_guid FROM petition_sign WHERE petition_guid = {}",
+                                     petitions.front()->GetObjectGuid().GetCounter());
     uint8 signs = result ? (uint8)result->GetRowCount() : 0;
 
     context->GetValue<uint8>("petition signs")->Set(signs);
@@ -208,7 +220,7 @@ bool PetitionOfferNearbyAction::Execute(Event /*event*/)
 bool PetitionOfferNearbyAction::isUseful()
 {
     return !bot->GetGuildId() && AI_VALUE2(uint32, "item count", chat->FormatQItem(5863)) &&
-           AI_VALUE(uint8, "petition signs") < sWorld->getIntConfig(CONFIG_MIN_PETITION_SIGNS);
+           AI_VALUE(uint8, "petition signs") < sWorld.getConfig(CONFIG_UINT32_MIN_PETITION_SIGNS);
 }
 
 bool PetitionTurnInAction::Execute(Event /*event*/)
@@ -264,14 +276,14 @@ bool PetitionTurnInAction::Execute(Event /*event*/)
 bool PetitionTurnInAction::isUseful()
 {
     bool inCity = false;
-    if (AreaTableEntry const* zone = sAreaTableStore.LookupEntry(bot->GetZoneId()))
+    if (AreaTableEntry const* zone = sAreaTableStore.LookupEntry<AreaEntry>(bot->GetZoneId()))
     {
-        if (zone->flags & AREA_FLAG_CAPITAL)
+        if (zone->Flags & AREA_FLAG_CAPITAL)
             inCity = true;
     }
 
     return inCity && !bot->GetGuildId() && AI_VALUE2(uint32, "item count", chat->FormatQItem(5863)) &&
-           AI_VALUE(uint8, "petition signs") >= sWorld->getIntConfig(CONFIG_MIN_PETITION_SIGNS) &&
+           AI_VALUE(uint8, "petition signs") >= sWorld.getConfig(CONFIG_UINT32_MIN_PETITION_SIGNS) &&
            !context->GetValue<TravelTarget*>("travel target")->Get()->isTraveling();
 }
 
@@ -301,9 +313,9 @@ bool BuyTabardAction::Execute(Event /*event*/)
 bool BuyTabardAction::isUseful()
 {
     bool inCity = false;
-    if (AreaTableEntry const* zone = sAreaTableStore.LookupEntry(bot->GetZoneId()))
+    if (AreaTableEntry const* zone = sAreaTableStore.LookupEntry<AreaEntry>(bot->GetZoneId()))
     {
-        if (zone->flags & AREA_FLAG_CAPITAL)
+        if (zone->Flags & AREA_FLAG_CAPITAL)
             inCity = true;
     }
 

@@ -19,10 +19,10 @@ class Item;
 class Quest;
 class Player;
 class PlayerbotAI;
-class SpellInfo;
+class SpellEntry;
 class WorldObject;
 
-struct ItemTemplate;
+struct ItemPrototype;
 
 typedef std::set<uint32> ItemIds;
 typedef std::set<uint32> SpellIds;
@@ -45,10 +45,10 @@ public:
     static std::string parseValue(std::string const& type, std::string const& text);
 
     static std::string const FormatQuest(Quest const* quest);
-    static std::string const FormatItem(ItemTemplate const* proto, uint32 count = 0, uint32 total = 0);
+    static std::string const FormatItem(ItemPrototype const* proto, uint32 count = 0, uint32 total = 0);
     static std::string const FormatItem(Item const* item, uint32 count = 0, uint32 total = 0);
     static std::string const FormatQItem(uint32 itemId);
-    static std::string const FormatSpell(SpellInfo const* spellInfo);
+    static std::string const FormatSpell(SpellEntry const* spellInfo);
     static std::string const FormatProfessionLink(Player* player, uint32 skill);
     static std::string const FormatGameobject(GameObject* go);
     static std::string const FormatWorldobject(WorldObject* wo);
@@ -79,7 +79,7 @@ public:
     static std::set<uint32> ExtractAllItemIds(std::string const& text);
 
 private:
-    static std::string const GetItemName(ItemTemplate const* proto, int32 randomPropertyId = 0);
+    static std::string const GetItemName(ItemPrototype const* proto, int32 randomPropertyId = 0);
     static std::string EncodeRecipeBits(std::vector<bool> const& known);
 
     static std::map<std::string, uint32> consumableSubClasses;

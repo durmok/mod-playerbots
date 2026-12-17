@@ -12,7 +12,7 @@
 bool TellItemCountAction::Execute(Event event)
 {
     std::string const text = event.getParam();
-    std::vector<Item*> found = parseItems(text);
+    std::vector<Item*> found = parseItems(text, ITERATE_ITEMS_IN_BAGS);
 
     botAI->TellMaster("=== Inventory ===");
     TellItems(found);

@@ -7,12 +7,12 @@
 #include "PlayerbotSpellRepository.h"
 
 #include "DBCStores.h"
-#include "DatabaseEnv.h"
-#include "Field.h"
+#include "DatabaseEnv2.h"
+#include "Field2.h"
 #include "Log.h"
 #include "ObjectMgr.h"
-#include "QueryResult.h"  // Required due to a poor implementation by AC
-#include "SpellInfo.h"
+#include "QueryResult2.h"  // Required due to a poor implementation by AC
+#include "SpellEntry.h"
 #include "SpellMgr.h"
 
 #include <algorithm>
@@ -45,14 +45,32 @@ void PlayerbotSpellRepository::Initialize()
     LOG_INFO("playerbots", "Playerbots: ListSpellsAction caches initialized");
 
     // Mount spells carry no Riding requirement; the item that teaches them does.
-    for (auto const& [itemId, itemTemplate] : *sObjectMgr->GetItemTemplateStore())
+    for (auto const& [itemId, itemTemplate] : sObjectMgr.GetItemPrototypeMap())
     {
         if (itemTemplate.RequiredSkill != SKILL_RIDING)
             continue;
 
-        for (_Spell const& itemSpell : itemTemplate.Spells)
+        for (_ItemSpell const& itemSpell : itemTemplate.Spells)
         {
+            /*
             if (itemSpell.SpellId <= 0 || itemSpell.SpellTrigger != ITEM_SPELLTRIGGER_LEARN_SPELL_ID)
+                continue;
+            */
+
+            const SpellEntry* pSpell = sSpellMgr.GetSpellEntry(itemSpell.SpellId);
+            if (!pSpell)
+                continue;
+
+            uint32 learnSpellId = 0;
+            for (int j = 0; j < MAX_SPELL_EFFECTS; ++j)
+            {
+                if (pSpell->Effect[j] == SPELL_EFFECT_LEARN_SPELL)
+                {
+                    if (pSpell->EffectTriggerSpell[j])
+                        learnSpellId = pSpell->EffectTriggerSpell[j];
+                }
+            }
+            if (!learnSpellId)
                 continue;
 
             auto [itr, inserted] =
@@ -62,39 +80,46 @@ void PlayerbotSpellRepository::Initialize()
         }
     }
 
+
     // Fast class mounts are taught by no item; spell_required lists their Riding spell.
     for (auto const& [ridingSpell, rank] : RIDING_SPELL_RANKS)
     {
-        SpellsRequiringSpellMapBounds const bounds = sSpellMgr->GetSpellsRequiringSpellBounds(ridingSpell);
+        // SpellsRequiringSpellMapBounds const bounds = sSpellMgr.GetSpellsRequiringSpellBounds(ridingSpell);
+        SpellLearnSpellMapBounds const bounds = sSpellMgr.GetSpellLearnSpellMapBounds(ridingSpell);
         for (auto itr = bounds.first; itr != bounds.second; ++itr)
-            _ridingSkillByMount.try_emplace(itr->second, rank);
+            _ridingSkillByMount.try_emplace(itr->second.spell, rank);
     }
 
     std::unordered_map<uint32, std::vector<SkillLineAbilityEntry const*>> abilitiesBySkill;
-    for (uint32 j = 0; j < sSkillLineAbilityStore.GetNumRows(); ++j)
+    for (uint32 j = 0; j < sObjectMgr.GetMaxSkillLineAbilityId(); ++j)
     {
-        SkillLineAbilityEntry const* skillLine = sSkillLineAbilityStore.LookupEntry(j);
+        SkillLineAbilityEntry const* skillLine = sObjectMgr.GetSkillLineAbility(j);
         if (!skillLine)
             continue;
 
-        skillSpells[skillLine->Spell] = skillLine;
+        skillSpells[skillLine->spellId] = skillLine;
 
         // Only linkable professions have a profession link.
-        SkillLineEntry const* skill = sSkillLineStore.LookupEntry(skillLine->SkillLine);
-        if (skill && skill->canLink)
-            abilitiesBySkill[skillLine->SkillLine].push_back(skillLine);
+        SkillLineEntry const* skill = sSkillLineStore.LookupEntry(skillLine->skillId);
+        bool canLink = skill->categoryId == SKILL_CATEGORY_PROFESSION ||  skill->categoryId == SKILL_CATEGORY_SECONDARY;
+        if (skill && canLink)
+            abilitiesBySkill[skillLine->skillId].push_back(skillLine);
     }
 
     InitTradeSkillLinks(abilitiesBySkill);
 
-    for (uint32 spellId = 0; spellId < sSpellMgr->GetSpellInfoStoreSize(); ++spellId)
+    for (uint32 spellId = 0; spellId < sSpellMgr.GetSpellInfoStoreSize(); ++spellId)
     {
-        SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId);
+        SpellEntry const* spellInfo = sSpellMgr.GetSpellInfo(spellId);
         if (!spellInfo)
             continue;
 
-        for (SpellEffectInfo const& spellEffectInfo : spellInfo->GetEffects())
+        for (uint32 i = 0; i < MAX_SPELL_EFFECTS; i++)
         {
+            SpellEffectInfo const& spellEffectInfo = spellInfo->GetEffect(i);
+            if (!spellEffectInfo.Effect)
+                continue;
+
             if ((spellEffectInfo.Effect == SPELL_EFFECT_OPEN_LOCK || spellEffectInfo.Effect == SPELL_EFFECT_SKINNING) &&
                 spellEffectInfo.MiscValue)
                 _openingSpells[uint32(spellEffectInfo.MiscValue)].push_back(spellId);
@@ -102,12 +127,12 @@ void PlayerbotSpellRepository::Initialize()
     }
 
     // Fill the vendorItems cache once from the world database.
-    QueryResult results = WorldDatabase.Query("SELECT item FROM npc_vendor WHERE maxcount = 0");
+    QueryResult2 results = WorldDatabase2.Query("SELECT item FROM npc_vendor WHERE maxcount = 0");
     if (results)
     {
         do
         {
-            Field* fields = results->Fetch();
+            Field2* fields = results->Fetch();
             int32 entry = fields[0].Get<int32>();
             if (entry <= 0)
                 continue;
@@ -129,34 +154,38 @@ void PlayerbotSpellRepository::InitTradeSkillLinks(
         std::sort(abilities.begin(), abilities.end(),
                   [](SkillLineAbilityEntry const* lhs, SkillLineAbilityEntry const* rhs)
                   {
-                      if (lhs->MinSkillLineRank != rhs->MinSkillLineRank)
-                          return lhs->MinSkillLineRank < rhs->MinSkillLineRank;
-                      return lhs->ID < rhs->ID;
+                      if (lhs->min_value != rhs->min_value)
+                          return lhs->min_value < rhs->min_value;
+                      return lhs->id < rhs->id;
                   });
 
         TradeSkillLinkData data{0, {}};
         data.entries.reserve(abilities.size());
         for (SkillLineAbilityEntry const* ability : abilities)
         {
-            SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(ability->Spell);
-            if (!data.tradeSpellId && spellInfo && spellInfo->Effects[EFFECT_0].Effect == SPELL_EFFECT_TRADE_SKILL)
-                data.tradeSpellId = ability->Spell;
+            SpellEntry const* spellInfo = sSpellMgr.GetSpellInfo(ability->spellId);
+            if (!data.tradeSpellId && spellInfo && spellInfo->Effect[EFFECT_0] == SPELL_EFFECT_TRADE_SKILL)
+                data.tradeSpellId = ability->spellId;
 
             bool bindOnPickup = false;
             if (spellInfo)
             {
-                for (SpellEffectInfo const& effect : spellInfo->GetEffects())
+                // for (SpellEffectInfo const& effect : spellInfo->GetEffects())
+                for (uint8 i = 0; i < MAX_SPELL_EFFECTS; i++)
                 {
+                    SpellEffectInfo const& effect = spellInfo->GetEffect(i);
+                    if (!effect.Effect)
+                        break;
                     if (effect.Effect != SPELL_EFFECT_CREATE_ITEM || !effect.ItemType)
                         continue;
 
-                    ItemTemplate const* proto = sObjectMgr->GetItemTemplate(effect.ItemType);
+                    ItemPrototype const* proto = sObjectMgr.GetItemTemplate(effect.ItemType);
                     if (proto && proto->Bonding == BIND_WHEN_PICKED_UP)
                         bindOnPickup = true;
                 }
             }
 
-            data.entries.push_back({ability->Spell, ability->RaceMask, ability->ClassMask, bindOnPickup});
+            data.entries.push_back({ability->spellId, ability->racemask, ability->classmask, bindOnPickup});
         }
 
         if (data.tradeSpellId)
@@ -190,7 +219,7 @@ std::vector<uint32> const& PlayerbotSpellRepository::GetOpeningSpells(uint32 loc
     return itr != _openingSpells.end() ? itr->second : empty;
 }
 
-uint32 PlayerbotSpellRepository::GetRequiredRidingSkill(SpellInfo const* mountSpell) const
+uint32 PlayerbotSpellRepository::GetRequiredRidingSkill(SpellEntry const* mountSpell) const
 {
     auto const itr = _ridingSkillByMount.find(mountSpell->Id);
     if (itr != _ridingSkillByMount.end())
@@ -199,15 +228,21 @@ uint32 PlayerbotSpellRepository::GetRequiredRidingSkill(SpellInfo const* mountSp
     // No item or spell_required row (Acherus Deathcharger, slow class and quest mounts): rate by speed.
     int32 speed = 0;
     bool flying = false;
-    for (SpellEffectInfo const& effect : mountSpell->GetEffects())
+    for (uint32 i = 0; i < MAX_SPELL_EFFECTS; i++)
     {
+        auto effect = mountSpell->GetEffect(i);
+        if (!effect.Effect)
+            continue;
+
         switch (effect.ApplyAuraName)
         {
+            /*
             case SPELL_AURA_MOD_INCREASE_MOUNTED_FLIGHT_SPEED:
             case SPELL_AURA_MOD_MOUNTED_FLIGHT_SPEED_ALWAYS:
                 flying = true;
-                speed = std::max(speed, effect.BasePoints);
+                speed = std::max(speed, effect->BasePoints);
                 break;
+            */
             case SPELL_AURA_MOD_INCREASE_MOUNTED_SPEED:
             case SPELL_AURA_MOD_MOUNTED_SPEED_ALWAYS:
             case SPELL_AURA_MOD_MOUNTED_SPEED_NOT_STACK:

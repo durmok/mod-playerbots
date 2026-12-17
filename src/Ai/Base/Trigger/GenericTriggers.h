@@ -50,6 +50,14 @@ public:
     bool IsActive() override;
 };
 
+class EatDrinkTrigger : public Trigger
+{
+public:
+    EatDrinkTrigger(PlayerbotAI* botAI) : Trigger(botAI, "eat drink") {}
+
+    bool IsActive() override;
+};
+
 class RageAvailable : public StatAvailable
 {
 public:
@@ -470,6 +478,18 @@ public:
 protected:
     int32 probability;
     uint32 lastCheck;
+};
+
+class MaxIntervalTrigger : public Trigger
+{
+public:
+    MaxIntervalTrigger(PlayerbotAI* botAI, std::string const name, uint32 intervalSec = 5);
+
+    bool IsActive() override;
+
+protected:
+    uint32 intervalMilli;
+    uint32 nextTime;
 };
 
 class AndTrigger : public Trigger

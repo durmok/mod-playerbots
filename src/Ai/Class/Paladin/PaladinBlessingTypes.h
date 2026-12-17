@@ -6,7 +6,7 @@
 #ifndef PLAYERBOTS_PALADINBLESSINGTYPES_H
 #define PLAYERBOTS_PALADINBLESSINGTYPES_H
 
-#include "Define.h"
+#include "Platform/Define.h"
 #include <string>
 
 class Group;

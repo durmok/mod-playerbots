@@ -8,5 +8,6 @@
 #define PLAYERBOTS_VANILLADUNGEONTRIGGERCONTEXT_H
 
 #include "MaraTriggerContext.h"
+#include "ScarTriggerContext.h"
 
 #endif

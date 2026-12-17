@@ -143,14 +143,14 @@ namespace NaxxSpellIds
         return false;
     }
 
-    inline Aura* GetAnyAura(Unit* unit, std::initializer_list<uint32> spellIds)
+    inline SpellAuraHolder* GetAnyAura(Unit* unit, std::initializer_list<uint32> spellIds)
     {
         if (!unit)
             return nullptr;
 
         for (uint32 spellId : spellIds)
         {
-            if (Aura* aura = unit->GetAura(spellId))
+            if (SpellAuraHolder* aura = unit->GetSpellAuraHolder(spellId))
                 return aura;
         }
         return nullptr;

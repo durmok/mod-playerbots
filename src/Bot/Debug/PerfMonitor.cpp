@@ -13,6 +13,7 @@
  */
 
 #include "PerfMonitor.h"
+#include "Config/Config.h"
 #include "JsonUtils.h"
 #include "Playerbots.h"
 #include <ctime>

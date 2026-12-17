@@ -46,13 +46,15 @@ bool CanInteractWithQuestGiver(Player* bot, Object* questGiver)
 
             // Deathstate checks
             if (!bot->IsAlive() &&
-                !(creature->GetCreatureTemplate()->type_flags & CREATURE_TYPE_FLAG_VISIBLE_TO_GHOSTS))
+                !(creature->GetCreatureTemplate()->GetTypeFlags() & CREATURE_TYPEFLAGS_VISIBLE_TO_GHOSTS))
                 return false;
 
+            /*
             // alive or spirit healer
             if (!creature->IsAlive() &&
                 !(creature->GetCreatureTemplate()->type_flags & CREATURE_TYPE_FLAG_INTERACT_WHILE_DEAD))
                 return false;
+            */
 
             // appropriate npc type
             if (!creature->HasNpcFlag(UNIT_NPC_FLAG_QUESTGIVER))
@@ -77,7 +79,7 @@ bool CanInteractWithQuestGiver(Player* bot, Object* questGiver)
                 if (go->GetGoType() == GAMEOBJECT_TYPE_QUESTGIVER)
                 {
                     // Players cannot interact with gameobjects that use the "Point" icon
-                    if (go->GetGOInfo()->IconName == "Point")
+                    if (go->GetGOInfo()->icon == "Point")
                         return false;
 
                     return true;
@@ -108,10 +110,10 @@ bool HasQuestToAcceptOrReward(Player* bot, WorldObject* object)
     for (uint8 idx = 0; idx < menu.GetMenuItemCount(); idx++)
     {
         QuestMenuItem const& item = menu.GetItem(idx);
-        Quest const* quest = sObjectMgr->GetQuestTemplate(item.QuestId);
+        Quest const* quest = sObjectMgr.GetQuestTemplate(item.m_qId);
         if (!quest)
             continue;
-        QuestStatus const& status = bot->GetQuestStatus(item.QuestId);
+        QuestStatus const& status = bot->GetQuestStatus(item.m_qId);
         if (status == QUEST_STATUS_COMPLETE && bot->CanRewardQuest(quest, 0, false))
         {
             return true;
@@ -120,11 +122,11 @@ bool HasQuestToAcceptOrReward(Player* bot, WorldObject* object)
     for (uint8 idx = 0; idx < menu.GetMenuItemCount(); idx++)
     {
         QuestMenuItem const& item = menu.GetItem(idx);
-        Quest const* quest = sObjectMgr->GetQuestTemplate(item.QuestId);
+        Quest const* quest = sObjectMgr.GetQuestTemplate(item.m_qId);
         if (!quest)
             continue;
 
-        QuestStatus const& status = bot->GetQuestStatus(item.QuestId);
+        QuestStatus const& status = bot->GetQuestStatus(item.m_qId);
         if (status == QUEST_STATUS_NONE && bot->CanTakeQuest(quest, false) && bot->CanAddQuest(quest, false) &&
             IsQuestWorthDoing(bot, quest) && IsQuestCapableDoing(bot, quest))
         {
@@ -137,7 +139,7 @@ bool HasQuestToAcceptOrReward(Player* bot, WorldObject* object)
 bool IsQuestWorthDoing(Player* bot, Quest const* quest)
 {
     bool isLowLevelQuest =
-        bot->GetLevel() > (bot->GetQuestLevel(quest) + sWorld->getIntConfig(CONFIG_QUEST_LOW_LEVEL_HIDE_DIFF));
+        bot->GetLevel() > (bot->GetQuestLevel(quest) + sWorld.getConfig(CONFIG_INT32_QUEST_LOW_LEVEL_HIDE_DIFF));
 
     if (isLowLevelQuest)
         return false;
@@ -199,6 +201,6 @@ ObjectGuid FindQuestGiver(PlayerbotAI* botAI, float distanceLimit)
         }
     }
 
-    return nearestObject ? nearestObject->GetGUID() : ObjectGuid();
+    return nearestObject ? nearestObject->GetObjectGuid() : ObjectGuid();
 }
 }  // namespace NewRpgHelpers

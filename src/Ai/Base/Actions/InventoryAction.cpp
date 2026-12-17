@@ -145,17 +145,18 @@ void InventoryAction::TellItems(std::vector<Item*> const& items)
     // Stacks merge only when their chat link and soulbound state are identical.
     struct ItemLinkKey
     {
+        // items.push_back(sObjectMgr.GetItemTemplate(i->first));
         uint32 itemId;
         int32 randomPropertyId;
         uint32 suffixFactor;
         uint32 enchantId;
-        std::array<uint32, MAX_ITEM_PROTO_SOCKETS> gems;
+        // std::array<uint32, MAX_ITEM_PROTO_SOCKETS> gems;
         bool soulbound;
 
         bool operator<(ItemLinkKey const& other) const
         {
-            return std::tie(itemId, randomPropertyId, suffixFactor, enchantId, gems, soulbound) <
-                   std::tie(other.itemId, other.randomPropertyId, other.suffixFactor, other.enchantId, other.gems,
+            return std::tie(itemId, randomPropertyId, suffixFactor, enchantId/*, gems*/, soulbound) <
+                   std::tie(other.itemId, other.randomPropertyId, other.suffixFactor, other.enchantId/*, other.gems*/,
                             other.soulbound);
         }
     };
@@ -174,8 +175,10 @@ void InventoryAction::TellItems(std::vector<Item*> const& items)
         key.randomPropertyId = item->GetItemRandomPropertyId();
         key.suffixFactor = item->GetItemSuffixFactor();
         key.enchantId = item->GetEnchantmentId(PERM_ENCHANTMENT_SLOT);
+        /*
         for (uint8 i = 0; i < MAX_ITEM_PROTO_SOCKETS; ++i)
             key.gems[i] = item->GetEnchantmentId(EnchantmentSlot(SOCK_ENCHANTMENT_SLOT + i));
+        */
 
         key.soulbound = item->IsSoulBound();
 
@@ -233,7 +236,7 @@ void InventoryAction::TellItems(std::vector<Item*> const& items)
                 case ITEM_CLASS_KEY:
                     botAI->TellMaster("--- keys ---");
                     break;
-                case ITEM_CLASS_MISC:
+                case ITEM_CLASS_JUNK:
                     botAI->TellMaster("--- other ---");
                     break;
             }
@@ -399,7 +402,8 @@ std::vector<Item*> InventoryAction::parseItems(std::string const text, IterateIt
     if (!isReservedQualifier(text))
     {
         FindNamedItemVisitor visitor(bot, text);
-        IterateItems(&visitor, ITERATE_ITEMS_IN_BAGS);
+        // check warlock spellstone require check equip either, so pass mask rather than default in bag
+        IterateItems(&visitor, mask);
         found.insert(visitor.GetResult().begin(), visitor.GetResult().end());
     }
 

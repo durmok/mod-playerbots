@@ -48,7 +48,7 @@ namespace ai::blessing
             BlessingRegistry registry;
             auto addChain = [&](uint32 firstRankId, BaseBlessingCategory cat, bool greater)
             {
-                for (SpellInfo const* info = firstRankId ? sSpellMgr->GetSpellInfo(firstRankId) : nullptr;
+                for (SpellEntry const* info = firstRankId ? sSpellMgr.GetSpellInfo(firstRankId) : nullptr;
                      info; info = info->GetNextRankSpell())
                 {
                     registry.byId[info->Id] = { cat, greater };

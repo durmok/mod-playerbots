@@ -12,6 +12,10 @@ void NonCombatStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
     triggers.push_back(new TriggerNode("timer", { NextAction("check mount state", 1.0f) }));
 }
 
+void NonCombatStrategy::InitMultipliers(std::vector<Multiplier*>& multipliers)
+{
+}
+
 void CollisionStrategy::InitTriggers(std::vector<TriggerNode*>& triggers)
 {
     triggers.push_back(
